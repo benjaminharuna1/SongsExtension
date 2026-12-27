@@ -122,12 +122,12 @@ class MainWindow(QMainWindow):
         self.dashboard_page.open_presentation_requested.connect(lambda: self.switch_page(4))
         self.presentation_page.live_state_changed.connect(self.lyrics_server.publish)
         self.presentation_page.live_cleared.connect(self.lyrics_server.clear)
+        self.settings_page.settings_changed.connect(self._apply_live_settings)
         self.settings_page.settings_saved.connect(self._apply_settings)
 
         self.switch_page(0)
 
-    def _apply_settings(self, settings: AppSettings) -> None:
-        self.settings = settings
+    def _apply_display_settings(self, settings: AppSettings) -> None:
         self.lyrics_server.set_config(display_config_from_settings(settings))
         self.presentation_page.set_display_settings(settings)
         # push current slide so display updates immediately
@@ -135,6 +135,14 @@ class MainWindow(QMainWindow):
             self.lyrics_server.publish(self.presentation_page.current_payload())
         except Exception:
             logger.exception("Failed to publish current slide after settings change")
+
+    def _apply_live_settings(self, settings: AppSettings) -> None:
+        # Apply unsaved display changes immediately so output and preview update live.
+        self._apply_display_settings(settings)
+
+    def _apply_settings(self, settings: AppSettings) -> None:
+        self.settings = settings
+        self._apply_display_settings(settings)
         logger.info("Applied display settings: target=%sx%s margins=(%s,%s,%s,%s) title=%s label=%s",
                     settings.target_width_px, settings.target_height_px,
                     settings.safe_margin_top_pct, settings.safe_margin_right_pct,

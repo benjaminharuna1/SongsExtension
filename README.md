@@ -32,7 +32,7 @@ python -m ewbridge
 1. Start the app and open **Settings** to confirm/copy the Browser URL (default: `http://127.0.0.1:8765/display`).
 2. In vMix, add a **Web Browser** / **Browser Input** and paste the URL.
 3. Open **Presentation**, select a song, and use Next/Previous/Black-Clear. The browser output updates live.
-4. Customize appearance in **Settings** (title/section visibility, target resolution, safe margins, font sizes, colors, alignment, transparent background). The display renders at the target resolution and scales to fit the browser window; safe margins are percentages of that target resolution. Display style changes apply immediately; host/port changes apply after restart.
+4. Customize appearance in **Settings** (title/section visibility, target resolution, safe margins, font sizes, colors, alignment, transparent background). The display renders at the target resolution and scales to fit the browser window; safe margins are percentages of that target resolution. Display style changes apply live to the output and previews as you edit; click **Save Settings** to persist them. Host/port changes apply after restart.
 
 ## EasyWorship import
 1. Open **Import Songs**.

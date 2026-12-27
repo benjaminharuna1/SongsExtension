@@ -5,8 +5,8 @@ import logging
 from typing import Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
 from ewbridge.server.lyrics_server import render_display_html
 
@@ -20,9 +20,17 @@ except Exception as exc:  # pragma: no cover - environment dependent
     _WEBENGINE_IMPORT_ERROR = exc
 
 
+def _clamp_int(value: Any, fallback: int, lo: int, hi: int) -> int:
+    try:
+        n = int(value)
+    except Exception:
+        return fallback
+    return max(lo, min(hi, n))
+
+
 if QWebEngineView is not None:
 
-    class LiveDisplayPreview(QWebEngineView):
+    class _DisplayView(QWebEngineView):
         """Renders the exact live-display page/HTML so previews match the vMix output."""
 
         def __init__(self, parent: Any = None) -> None:
@@ -70,7 +78,7 @@ if QWebEngineView is not None:
 
 else:
 
-    class LiveDisplayPreview(QLabel):  # type: ignore[no-redef]
+    class _DisplayView(QLabel):  # type: ignore[no-redef]
         """Fallback preview when QtWebEngine is unavailable."""
 
         def __init__(self, parent: QWidget | None = None) -> None:
@@ -90,3 +98,47 @@ else:
             text = "\n".join(p for p in parts if p)
             if text:
                 self.setText(text)
+
+
+class LiveDisplayPreview(QWidget):
+    """Preview canvas that always keeps the target resolution's aspect ratio."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._target_w = 1920
+        self._target_h = 1080
+        self._view = _DisplayView(self)
+        self._view.setParent(self)
+        self._view.show()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMinimumHeight(120)
+
+    def state(self) -> dict[str, Any]:
+        return self._view.state()
+
+    def set_state(self, state: dict[str, Any]) -> None:
+        cfg = state.get("config") or {}
+        self._target_w = _clamp_int(cfg.get("target_width_px"), 1920, 320, 7680)
+        self._target_h = _clamp_int(cfg.get("target_height_px"), 1080, 240, 4320)
+        self._view.set_state(state)
+        self._layout_view()
+
+    def resizeEvent(self, event) -> None:  # type: ignore[override]
+        super().resizeEvent(event)
+        self._layout_view()
+
+    def paintEvent(self, event) -> None:  # type: ignore[override]
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#16171b"))
+
+    def _layout_view(self) -> None:
+        width = self.width()
+        height = self.height()
+        if width <= 0 or height <= 0:
+            return
+        scale = min(width / self._target_w, height / self._target_h)
+        view_w = max(1, int(round(self._target_w * scale)))
+        view_h = max(1, int(round(self._target_h * scale)))
+        offset_x = (width - view_w) // 2
+        offset_y = (height - view_h) // 2
+        self._view.setGeometry(offset_x, offset_y, view_w, view_h)

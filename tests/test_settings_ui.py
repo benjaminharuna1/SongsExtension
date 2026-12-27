@@ -29,7 +29,9 @@ def test_settings_page_save_syncs_to_disk_and_lyrics_server(qapp, tmp_path: Path
 
     page = SettingsPage(server_url="http://127.0.0.1:8765/display")
     emitted = []
+    live_changes = []
     page.settings_saved.connect(emitted.append)
+    page.settings_changed.connect(live_changes.append)
 
     page.show_title_check.setChecked(False)
     page.show_section_check.setChecked(True)
@@ -42,6 +44,19 @@ def test_settings_page_save_syncs_to_disk_and_lyrics_server(qapp, tmp_path: Path
     page.lyrics_size.setValue(90)
     page.text_color.setText("#12AB34")
     page.bg_color.setText("transparent")
+
+    # Display edits emit live changes before Save is clicked.
+    assert live_changes
+    live = live_changes[-1]
+    assert live.target_width_px == 1280
+    assert live.target_height_px == 720
+    assert live.show_title is False
+    assert live.show_section_label is True
+    assert live.safe_margin_top_pct == 7
+    assert live.safe_margin_left_pct == 10
+    assert live.lyrics_font_size_px == 90
+    assert live.text_color == "#12AB34"
+
     page.save()
 
     assert len(emitted) == 1

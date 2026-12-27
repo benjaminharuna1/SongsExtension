@@ -35,6 +35,7 @@ DEMO_PAYLOAD = {
 
 class SettingsPage(QWidget):
     settings_saved = Signal(object)  # AppSettings
+    settings_changed = Signal(object)  # AppSettings (live, unsaved changes)
 
     def __init__(self, server_url: str = "", parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -161,7 +162,7 @@ class SettingsPage(QWidget):
 
         content_layout.addLayout(form)
 
-        hint = QLabel("Tip: set Background color to 'transparent' for vMix overlay. The display renders at the target resolution (scaled to fit the browser window), and safe margins are percentages of that target size. Host/port changes apply after restarting the app. Display style changes apply immediately.")
+        hint = QLabel("Tip: set Background color to 'transparent' for vMix overlay. The display renders at the target resolution (scaled to fit the browser window), and safe margins are percentages of that target size. Changes apply live to the output and preview; click Save Settings to keep them. Host/port changes apply after restarting the app.")
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         content_layout.addWidget(hint)
@@ -212,9 +213,11 @@ class SettingsPage(QWidget):
         self._update_preview()
 
     def _update_preview(self, *_args) -> None:
+        settings = self._collect_settings()
         state = dict(DEMO_PAYLOAD)
-        state["config"] = display_config_from_settings(self._collect_settings())
+        state["config"] = display_config_from_settings(settings)
         self.preview.set_state(state)
+        self.settings_changed.emit(settings)
 
     def _color_row(self, line_edit: QLineEdit, allow_transparent: bool = False) -> QWidget:
         w = QWidget()
@@ -328,5 +331,5 @@ class SettingsPage(QWidget):
         self._settings = load_settings()
         self._populate_from_settings(self._settings)
         self.settings_saved.emit(self._settings)
-        self.status_label.setText("Settings saved. Display style (including resolution and margins) applied immediately; host/port requires app restart.")
-        QMessageBox.information(self, "Settings saved", "Settings saved. Display style changes (including target resolution and safe margins) apply immediately. Host/port changes apply after app restart.")
+        self.status_label.setText("Settings saved. Display changes apply live; host/port requires app restart.")
+        QMessageBox.information(self, "Settings saved", "Settings saved to disk. Display style changes already apply live. Host/port changes apply after app restart.")
