@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -9,13 +10,29 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-gpu-compositing --no-sandbox")
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from ewbridge.config.settings import AppSettings, display_config_from_settings
 from ewbridge.services.category_service import CategoryService
 from ewbridge.services.song_service import SongService
 from ewbridge.ui.live_preview import LiveDisplayPreview
 from ewbridge.ui.pages.presentation_page import PresentationPage
+
+
+def _create_song(songs: SongService, title: str, content: str = "Line one\nLine two") -> int:
+    return songs.create_song(
+        {
+            "title": title,
+            "author": "Test Author",
+            "copyright": "Public Domain",
+            "ccli_number": "",
+            "category_id": None,
+            "tags": "",
+            "notes": "",
+            "source_type": "manual",
+        },
+        [{"section_type": "verse", "section_label": "Verse 1", "content": content}],
+    )
 
 
 @pytest.fixture(scope="module")
@@ -27,22 +44,13 @@ def qapp():
 def test_presentation_page_preview_tracks_live_slide_and_settings(qapp, db_path: Path):
     songs = SongService(db_path)
     cats = CategoryService(db_path)
-    songs.create_song(
-        {
-            "title": "Preview Song",
-            "author": "Test Author",
-            "copyright": "Public Domain",
-            "ccli_number": "",
-            "category_id": None,
-            "tags": "",
-            "notes": "",
-            "source_type": "manual",
-        },
-        [{"section_type": "verse", "section_label": "Verse 1", "content": "Line one\nLine two"}],
-    )
+    song_id = _create_song(songs, "Preview Song")
 
     settings = AppSettings(show_title=True, show_section_label=False, target_width_px=1600, target_height_px=900, safe_margin_top_pct=12)
     page = PresentationPage(songs, cats, server_url="http://127.0.0.1:8765/display", settings=settings)
+    assert page.schedule_list.count() == 0
+    assert page.add_song_to_schedule(song_id) is True
+    assert page.schedule_list.count() == 1
 
     state = page.preview.state()
     assert state["title"] == "Preview Song"
@@ -64,6 +72,104 @@ def test_presentation_page_preview_tracks_live_slide_and_settings(qapp, db_path:
     state3 = page.preview.state()
     assert state3["text"] == ""
     assert state3["config"]["safe_margin_top_pct"] == 20
+
+
+def test_schedule_add_remove_save_open_roundtrip(qapp, db_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    songs = SongService(db_path)
+    cats = CategoryService(db_path)
+    first_id = _create_song(songs, "First Song", "First one\nFirst two")
+    second_id = _create_song(songs, "Second Song", "Second one\nSecond two")
+
+    page = PresentationPage(songs, cats, settings=AppSettings())
+    assert page.add_song_to_schedule(first_id) is True
+    assert page.add_song_to_schedule(second_id) is True
+    assert page.schedule_count() == 2
+    assert [page.schedule_list.item(i).text().split(". ", 1)[1].split(" — ")[0] for i in range(2)] == ["First Song", "Second Song"]
+    assert page.preview.state()["title"] == "Second Song"
+
+    # Reorder: move second song up.
+    page.schedule_list.setCurrentRow(1)
+    page.move_schedule_up()
+    assert [page.schedule_list.item(i).text().split(". ", 1)[1].split(" — ")[0] for i in range(2)] == ["Second Song", "First Song"]
+    assert page.preview.state()["title"] == "Second Song"
+
+    # Remove currently selected song (now at row 0).
+    page.schedule_list.setCurrentRow(0)
+    page.remove_selected_schedule_song()
+    assert page.schedule_count() == 1
+    assert page.preview.state()["title"] == "First Song"
+
+    # Save current schedule to a file.
+    save_path = tmp_path / "schedule.json"
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None)
+    monkeypatch.setattr(QMessageBox, "critical", lambda *args, **kwargs: None)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(save_path), "Presentation files (*.json)"))
+    page.save_schedule_file()
+    data = json.loads(save_path.read_text(encoding="utf-8"))
+    assert data["format"] == "ewbridge-schedule"
+    assert [entry["song_id"] for entry in data["songs"]] == [first_id]
+    assert data["songs"][0]["title"] == "First Song"
+
+    # Load the saved schedule into a fresh page.
+    page2 = PresentationPage(songs, cats, settings=AppSettings())
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(save_path), "Presentation files (*.json)"))
+    page2.open_schedule_file()
+    assert page2.schedule_count() == 1
+    assert page2.preview.state()["title"] == "First Song"
+
+    # Add a second song back, save, and load both songs in order.
+    page2.add_song_to_schedule(second_id)
+    save_path2 = tmp_path / "schedule2.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(save_path2), "Presentation files (*.json)"))
+    page2.save_schedule_file()
+    data2 = json.loads(save_path2.read_text(encoding="utf-8"))
+    assert [entry["song_id"] for entry in data2["songs"]] == [first_id, second_id]
+
+    page3 = PresentationPage(songs, cats, settings=AppSettings())
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(save_path2), "Presentation files (*.json)"))
+    page3.open_schedule_file()
+    assert page3.schedule_count() == 2
+    assert page3.preview.state()["title"] == "First Song"
+    assert [page3.schedule_list.item(i).text().split(". ", 1)[1].split(" — ")[0] for i in range(2)] == ["First Song", "Second Song"]
+
+    # Fallback matching by title/author when the saved song id no longer exists.
+    ids, missing = page3._resolve_schedule_entries(
+        [{"song_id": 999999, "title": "Second Song", "author": "Test Author"}]
+    )
+    assert ids == [second_id]
+    assert missing == 0
+
+
+def test_open_add_songs_dialog_adds_selected_songs(qapp, db_path: Path, monkeypatch: pytest.MonkeyPatch):
+    songs = SongService(db_path)
+    cats = CategoryService(db_path)
+    first_id = _create_song(songs, "First Song", "First one\nFirst two")
+    second_id = _create_song(songs, "Second Song", "Second one\nSecond two")
+
+    page = PresentationPage(songs, cats, settings=AppSettings())
+
+    class FakeDialog:
+        DialogCode = QDialog.DialogCode
+
+        def __init__(self, song_service, parent=None):
+            self.song_service = song_service
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected_song_ids(self):
+            return [first_id, second_id]
+
+    monkeypatch.setattr(
+        "ewbridge.ui.pages.presentation_page.AddSongsToScheduleDialog",
+        FakeDialog,
+    )
+    page.open_add_songs_dialog()
+    assert page.schedule_count() == 2
+    assert [page.schedule_list.item(i).text().split(". ", 1)[1].split(" — ")[0] for i in range(2)] == ["First Song", "Second Song"]
+    assert "Added 2 song(s)" in page.schedule_hint.text()
+    assert page.preview.state()["title"] == "First Song"
 
 
 def test_preview_canvas_keeps_target_aspect_ratio_when_resized(qapp):

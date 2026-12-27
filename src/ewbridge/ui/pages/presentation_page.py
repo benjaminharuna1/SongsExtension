@@ -2,9 +2,10 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QStandardPaths, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -12,18 +13,20 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QSplitter,
     QVBoxLayout,
     QWidget,
-    QSpinBox,
-    QLineEdit,
 )
 
 from ewbridge.config.settings import AppSettings, display_config_from_settings
 from ewbridge.models.slide import Slide
 from ewbridge.services.category_service import CategoryService
+from ewbridge.services.schedule_file import load_schedule_file as read_schedule_file
+from ewbridge.services.schedule_file import save_schedule_file as write_schedule_file
 from ewbridge.services.slide_service import build_slides_for_song
 from ewbridge.services.song_service import SongService
+from ewbridge.ui.dialogs.add_songs_dialog import AddSongsToScheduleDialog
 from ewbridge.ui.live_preview import LiveDisplayPreview
 
 
@@ -38,20 +41,39 @@ class PresentationPage(QWidget):
         self._server_url = server_url
         self._settings = settings or AppSettings()
         self._current_song_id: int | None = None
+        self._schedule_ids: list[int] = []
         self._slides: list[Slide] = []
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 24, 24, 24)
         root.setSpacing(10)
 
+        header = QHBoxLayout()
+        title_col = QVBoxLayout()
         title = QLabel("Presentation")
         title.setObjectName("PageTitle")
-        root.addWidget(title)
-        self.subtitle = QLabel("Select a song, preview slides, and control live output. vMix Browser source URL: " + (server_url or "(server not started)"))
+        title_col.addWidget(title)
+        self.subtitle = QLabel(self._subtitle_text(server_url))
         self.subtitle.setObjectName("Muted")
         self.subtitle.setWordWrap(True)
         self.subtitle.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        root.addWidget(self.subtitle)
+        title_col.addWidget(self.subtitle)
+        header.addLayout(title_col, 1)
+
+        self.add_songs_btn = QPushButton("Add Songs")
+        self.add_songs_btn.setToolTip("Search for songs and add them to the schedule.")
+        self.add_songs_btn.clicked.connect(self.open_add_songs_dialog)
+        header.addWidget(self.add_songs_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.open_btn = QPushButton("Open Schedule...")
+        self.open_btn.setProperty("secondary", True)
+        self.open_btn.setToolTip("Load a saved presentation schedule from a JSON file.")
+        self.open_btn.clicked.connect(self.open_schedule_file)
+        header.addWidget(self.open_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.save_btn = QPushButton("Save Schedule...")
+        self.save_btn.setToolTip("Save the current schedule to a JSON file.")
+        self.save_btn.clicked.connect(self.save_schedule_file)
+        header.addWidget(self.save_btn, 0, Qt.AlignmentFlag.AlignTop)
+        root.addLayout(header)
 
         splitter = QSplitter()
         splitter.setOrientation(Qt.Orientation.Horizontal)
@@ -61,14 +83,32 @@ class PresentationPage(QWidget):
         left_l = QVBoxLayout(left)
         left_l.setContentsMargins(0, 0, 0, 0)
         left_l.setSpacing(8)
-        left_l.addWidget(QLabel("Songs"))
-        self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search songs...")
-        self.search_edit.textChanged.connect(self.refresh_songs)
-        left_l.addWidget(self.search_edit)
-        self.song_list = QListWidget()
-        self.song_list.currentItemChanged.connect(self._on_song_selected)
-        left_l.addWidget(self.song_list, 1)
+        self.schedule_header = QLabel("Schedule (0)")
+        left_l.addWidget(self.schedule_header)
+        self.schedule_list = QListWidget()
+        self.schedule_list.currentRowChanged.connect(self._on_schedule_row_changed)
+        left_l.addWidget(self.schedule_list, 1)
+
+        schedule_actions = QHBoxLayout()
+        schedule_actions.setSpacing(6)
+        self.remove_btn = QPushButton("Remove")
+        self.remove_btn.setProperty("secondary", True)
+        self.remove_btn.clicked.connect(self.remove_selected_schedule_song)
+        self.up_btn = QPushButton("Up")
+        self.up_btn.setProperty("secondary", True)
+        self.up_btn.clicked.connect(self.move_schedule_up)
+        self.down_btn = QPushButton("Down")
+        self.down_btn.setProperty("secondary", True)
+        self.down_btn.clicked.connect(self.move_schedule_down)
+        schedule_actions.addWidget(self.remove_btn)
+        schedule_actions.addWidget(self.up_btn)
+        schedule_actions.addWidget(self.down_btn)
+        left_l.addLayout(schedule_actions)
+
+        self.schedule_hint = QLabel("Click Add Songs to search and add songs, or use Song Library → Add to Schedule.")
+        self.schedule_hint.setObjectName("Muted")
+        self.schedule_hint.setWordWrap(True)
+        left_l.addWidget(self.schedule_hint)
         splitter.addWidget(left)
 
         mid = QWidget()
@@ -107,7 +147,7 @@ class PresentationPage(QWidget):
         controls.addWidget(self.black_btn)
         right_l.addLayout(controls)
 
-        self.current_meta = QLabel("No song selected")
+        self.current_meta = QLabel("Schedule is empty")
         self.current_meta.setObjectName("Muted")
         right_l.addWidget(self.current_meta)
 
@@ -126,49 +166,147 @@ class PresentationPage(QWidget):
         splitter.addWidget(right)
 
         splitter.setSizes([320, 320, 640])
-        self.refresh_songs()
+        self._refresh_schedule_list()
+
+    @staticmethod
+    def _subtitle_text(url: str) -> str:
+        return (
+            "Build a schedule, preview slides, and control live output. "
+            "Add songs with Add Songs or from the Song Library. vMix Browser source URL: " + (url or "(server not started)")
+        )
 
     def set_server_url(self, url: str) -> None:
         self._server_url = url
-        self.subtitle.setText("Select a song, preview slides, and control live output. vMix Browser source URL: " + (url or "(server not started)"))
+        self.subtitle.setText(self._subtitle_text(url))
         self.subtitle.setToolTip(self._server_url)
 
     def refresh(self) -> None:
-        self.refresh_songs()
+        self._refresh_schedule_list()
 
-    def refresh_songs(self) -> None:
-        current_id = self._current_song_id
-        query = self.search_edit.text().strip()
-        songs = self.song_service.list_songs(query=query, sort="title")
-        self.song_list.blockSignals(True)
-        self.song_list.clear()
-        selected_row = 0
-        for i, s in enumerate(songs):
-            item = QListWidgetItem(f"{s.title}" + (f" — {s.author}" if s.author else ""))
-            item.setData(Qt.ItemDataRole.UserRole, s.id)
-            self.song_list.addItem(item)
-            if current_id and s.id == current_id:
-                selected_row = i
-        self.song_list.blockSignals(False)
-        if self.song_list.count() > 0:
-            self.song_list.setCurrentRow(selected_row)
+    def _default_dir(self) -> str:
+        location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        return location or str(Path.home())
+
+    def schedule_count(self) -> int:
+        return len(self._schedule_ids)
+
+    def add_song_to_schedule(self, song_id: int) -> bool:
+        return self.add_songs_to_schedule([song_id], select_last=True) == 1
+
+    def add_songs_to_schedule(self, song_ids: list[int], select_last: bool = False) -> int:
+        existing_count = len(self._schedule_ids)
+        added_indices: list[int] = []
+        for raw_id in song_ids:
+            try:
+                song_id = int(raw_id)
+            except Exception:
+                continue
+            song = self.song_service.get_song(song_id)
+            if song is None:
+                continue
+            self._schedule_ids.append(song.id)
+            added_indices.append(len(self._schedule_ids) - 1)
+        if not added_indices:
+            return 0
+        if existing_count == 0:
+            select_row = added_indices[-1] if select_last else added_indices[0]
+        elif select_last:
+            select_row = added_indices[-1]
+        elif self._current_song_id is not None and self._current_song_id in self._schedule_ids:
+            select_row = self._schedule_ids.index(self._current_song_id)
         else:
+            select_row = 0
+        self._refresh_schedule_list(select_row=select_row)
+        return len(added_indices)
+
+    def open_add_songs_dialog(self) -> None:
+        dialog = AddSongsToScheduleDialog(self.song_service, self)
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        ids = dialog.selected_song_ids()
+        added = self.add_songs_to_schedule(ids)
+        if added:
+            self.schedule_hint.setText(f"Added {added} song(s) to the schedule.")
+
+    def _refresh_schedule_list(self, select_row: int | None = None) -> None:
+        resolved: list[tuple[int, object]] = []
+        for sid in self._schedule_ids:
+            song = self.song_service.get_song(sid)
+            if song is not None:
+                resolved.append((sid, song))
+        self._schedule_ids = [sid for sid, _ in resolved]
+
+        self.schedule_header.setText(f"Schedule ({len(self._schedule_ids)})")
+        if not self._schedule_ids:
             self._current_song_id = None
             self._slides = []
+            self.schedule_list.blockSignals(True)
+            self.schedule_list.clear()
+            self.schedule_list.blockSignals(False)
+            self.slide_list.blockSignals(True)
             self.slide_list.clear()
+            self.slide_list.blockSignals(False)
             self._refresh_preview(self._empty_payload())
-            self.current_meta.setText("No songs found")
-
-    def _on_song_selected(self, current: QListWidgetItem | None, _prev: QListWidgetItem | None = None) -> None:
-        if not current:
+            self.current_meta.setText("Schedule is empty - add songs from Song Library")
+            if self.isVisible():
+                self.live_cleared.emit()
             return
-        song_id = int(current.data(Qt.ItemDataRole.UserRole))
+
+        self.schedule_list.blockSignals(True)
+        self.schedule_list.clear()
+        for i, (sid, song) in enumerate(resolved):
+            author = getattr(song, "author", "")
+            item = QListWidgetItem(f"{i + 1}. {getattr(song, 'title', '')}" + (f" — {author}" if author else ""))
+            item.setData(Qt.ItemDataRole.UserRole, sid)
+            self.schedule_list.addItem(item)
+        self.schedule_list.blockSignals(False)
+
+        if select_row is None:
+            if self._current_song_id is not None and self._current_song_id in self._schedule_ids:
+                select_row = self._schedule_ids.index(self._current_song_id)
+            else:
+                select_row = 0
+        select_row = max(0, min(len(self._schedule_ids) - 1, int(select_row)))
+        self.schedule_list.setCurrentRow(select_row)
+
+    def _on_schedule_row_changed(self, row: int) -> None:
+        if row < 0 or row >= len(self._schedule_ids):
+            return
+        song_id = self._schedule_ids[row]
         self._current_song_id = song_id
         try:
             self.song_service.mark_song_used(song_id)
         except Exception:
             pass
         self._rebuild_slides()
+
+    def remove_selected_schedule_song(self) -> None:
+        row = self.schedule_list.currentRow()
+        if row < 0 or row >= len(self._schedule_ids):
+            QMessageBox.information(self, "Schedule", "Select a scheduled song to remove.")
+            return
+        self._schedule_ids.pop(row)
+        next_row = min(row, len(self._schedule_ids) - 1) if self._schedule_ids else None
+        self._refresh_schedule_list(select_row=next_row)
+
+    def move_schedule_up(self) -> None:
+        self._move_schedule_item(-1)
+
+    def move_schedule_down(self) -> None:
+        self._move_schedule_item(1)
+
+    def _move_schedule_item(self, delta: int) -> None:
+        row = self.schedule_list.currentRow()
+        if row < 0 or row >= len(self._schedule_ids):
+            return
+        new_row = row + delta
+        if new_row < 0 or new_row >= len(self._schedule_ids):
+            return
+        self._schedule_ids[row], self._schedule_ids[new_row] = self._schedule_ids[new_row], self._schedule_ids[row]
+        current_slide_row = self.slide_list.currentRow()
+        self._refresh_schedule_list(select_row=new_row)
+        if 0 <= current_slide_row < self.slide_list.count():
+            self.slide_list.setCurrentRow(current_slide_row)
 
     def _song_title_for_current(self) -> str:
         if not self._current_song_id:
@@ -196,11 +334,21 @@ class PresentationPage(QWidget):
             return QColor("#8CEBFF")
         return QColor("#D8DEE9")
 
-    def _rebuild_slides(self) -> None:
+    def _rebuild_slides(self, *_args) -> None:
         if not self._current_song_id:
+            self._slides = []
+            self.slide_list.blockSignals(True)
+            self.slide_list.clear()
+            self.slide_list.blockSignals(False)
+            self._refresh_preview(self._empty_payload())
             return
         song = self.song_service.get_song(self._current_song_id)
         if not song:
+            self._slides = []
+            self.slide_list.blockSignals(True)
+            self.slide_list.clear()
+            self.slide_list.blockSignals(False)
+            self._refresh_preview(self._empty_payload())
             return
         self._slides = build_slides_for_song(song, lines_per_slide=self.lines_spin.value())
         self.slide_list.blockSignals(True)
@@ -226,7 +374,8 @@ class PresentationPage(QWidget):
     def _emit_current(self) -> None:
         payload = self.current_payload()
         self._refresh_preview(payload)
-        self.live_state_changed.emit(payload)
+        if self.isVisible():
+            self.live_state_changed.emit(payload)
 
     def _on_slide_changed(self, row: int) -> None:
         if row < 0 or row >= len(self._slides):
@@ -259,7 +408,8 @@ class PresentationPage(QWidget):
         cleared.update({"section": "", "text": "", "index": -1})
         self._refresh_preview(cleared)
         self.current_meta.setText((self.current_meta.text().split(" | ")[0]) + " | (cleared)")
-        self.live_cleared.emit()
+        if self.isVisible():
+            self.live_cleared.emit()
 
     def current_payload(self) -> dict:
         row = self.slide_list.currentRow()
@@ -276,6 +426,90 @@ class PresentationPage(QWidget):
             "index": sl.index,
             "total": len(self._slides),
         }
+
+    def save_schedule_file(self) -> None:
+        if not self._schedule_ids:
+            QMessageBox.information(self, "Save schedule", "The schedule is empty. Add songs from the Song Library first.")
+            return
+        default_path = str(Path(self._default_dir()) / "presentation.json")
+        path_str, _selected = QFileDialog.getSaveFileName(
+            self,
+            "Save Presentation",
+            default_path,
+            "Presentation files (*.json);;All files (*)",
+        )
+        if not path_str:
+            return
+        path = Path(path_str)
+        if path.suffix.lower() != ".json":
+            path = Path(str(path) + ".json")
+        entries = []
+        for sid in self._schedule_ids:
+            song = self.song_service.get_song(sid)
+            if song is not None:
+                entries.append({"song_id": song.id, "title": song.title, "author": song.author})
+        try:
+            write_schedule_file(path, entries)
+        except Exception as exc:
+            QMessageBox.critical(self, "Could not save schedule", str(exc))
+            return
+        QMessageBox.information(self, "Schedule saved", f"Saved {len(entries)} song(s) to:\n{path}")
+
+    def open_schedule_file(self) -> None:
+        path_str, _selected = QFileDialog.getOpenFileName(
+            self,
+            "Open Presentation",
+            self._default_dir(),
+            "Presentation files (*.json);;All files (*)",
+        )
+        if not path_str:
+            return
+        try:
+            entries = read_schedule_file(Path(path_str))
+        except Exception as exc:
+            QMessageBox.critical(self, "Could not open schedule", str(exc))
+            return
+        ids, missing = self._resolve_schedule_entries(entries)
+        if not ids:
+            detail = f" {missing} song(s) were not found in your Song Library." if missing else ""
+            QMessageBox.warning(self, "Schedule", f"No songs from this file could be matched to your Song Library.{detail}")
+            return
+        self._schedule_ids = ids
+        self._refresh_schedule_list(select_row=0)
+        message = f"Loaded {len(ids)} song(s) into the schedule."
+        if missing:
+            message += f" {missing} song(s) were not found in the library."
+        QMessageBox.information(self, "Schedule loaded", message)
+
+    def _resolve_schedule_entries(self, entries: list[dict]) -> tuple[list[int], int]:
+        ids: list[int] = []
+        missing = 0
+        for entry in entries:
+            song = None
+            raw_id = entry.get("song_id")
+            if raw_id is not None:
+                try:
+                    song = self.song_service.get_song(int(raw_id))
+                except Exception:
+                    song = None
+            if song is None and entry.get("title"):
+                title_key = str(entry.get("title") or "").strip().lower()
+                author_key = str(entry.get("author") or "").strip().lower()
+                candidates = self.song_service.list_songs(query=title_key, sort="title")
+                exact_title = [c for c in candidates if c.title.strip().lower() == title_key]
+                if author_key:
+                    matching = [c for c in exact_title if c.author.strip().lower() == author_key]
+                    if matching:
+                        song = matching[0]
+                    elif exact_title:
+                        song = exact_title[0]
+                elif exact_title:
+                    song = exact_title[0]
+            if song is not None:
+                ids.append(song.id)
+            else:
+                missing += 1
+        return ids, missing
 
     def set_display_settings(self, settings: AppSettings) -> None:
         self._settings = settings

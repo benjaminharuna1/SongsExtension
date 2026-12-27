@@ -120,12 +120,24 @@ class MainWindow(QMainWindow):
 
         self.dashboard_page.open_library_requested.connect(lambda: self.switch_page(1))
         self.dashboard_page.open_presentation_requested.connect(lambda: self.switch_page(4))
+        self.library_page.song_added_to_schedule.connect(self._add_song_to_schedule)
         self.presentation_page.live_state_changed.connect(self.lyrics_server.publish)
         self.presentation_page.live_cleared.connect(self.lyrics_server.clear)
         self.settings_page.settings_changed.connect(self._apply_live_settings)
         self.settings_page.settings_saved.connect(self._apply_settings)
 
         self.switch_page(0)
+
+    def _add_song_to_schedule(self, song_id: int) -> None:
+        song = self.song_service.get_song(song_id)
+        added = self.presentation_page.add_song_to_schedule(song_id)
+        if not added:
+            logger.warning("Could not add song %s to schedule", song_id)
+            return
+        title = song.title if song else f"#{song_id}"
+        count = self.presentation_page.schedule_count()
+        logger.info("Added song '%s' (id=%s) to schedule; schedule has %s song(s)", title, song_id, count)
+        self.status.showMessage(f"Added '{title}' to schedule ({count} song(s)) | DB: {self.db_path}")
 
     def _apply_display_settings(self, settings: AppSettings) -> None:
         self.lyrics_server.set_config(display_config_from_settings(settings))

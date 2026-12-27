@@ -22,6 +22,7 @@ from ewbridge.ui.dialogs.song_editor_dialog import SongEditorDialog
 
 class SongLibraryPage(QWidget):
     song_opened = Signal(int)
+    song_added_to_schedule = Signal(int)
 
     def __init__(self, song_service: SongService, category_service: CategoryService, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -91,6 +92,9 @@ class SongLibraryPage(QWidget):
 
         actions = QHBoxLayout()
         actions.setSpacing(8)
+        self.add_to_schedule_btn = QPushButton("Add to Schedule")
+        self.add_to_schedule_btn.setToolTip("Add the selected song to the Presentation schedule.")
+        self.add_to_schedule_btn.clicked.connect(self.add_selected_to_schedule)
         self.edit_btn = QPushButton("Edit")
         self.edit_btn.setProperty("secondary", True)
         self.edit_btn.clicked.connect(self.edit_selected_song)
@@ -100,6 +104,7 @@ class SongLibraryPage(QWidget):
         self.delete_btn = QPushButton("Delete")
         self.delete_btn.setProperty("danger", True)
         self.delete_btn.clicked.connect(self.delete_selected_song)
+        actions.addWidget(self.add_to_schedule_btn)
         actions.addWidget(self.edit_btn)
         actions.addWidget(self.duplicate_btn)
         actions.addWidget(self.delete_btn)
@@ -159,6 +164,13 @@ class SongLibraryPage(QWidget):
             return None
         value = item.data(Qt.ItemDataRole.UserRole)
         return int(value) if value is not None else None
+
+    def add_selected_to_schedule(self) -> None:
+        song_id = self._selected_song_id()
+        if song_id is None:
+            QMessageBox.information(self, "Select a song", "Select a song to add to the schedule.")
+            return
+        self.song_added_to_schedule.emit(song_id)
 
     def create_song(self) -> None:
         dialog = SongEditorDialog(self.category_service, parent=self)
