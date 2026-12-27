@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.config.settings import AppSettings, display_config_from_settings, load_settings
+from ewbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
+from ewbridge.db.migrations import migrate
 from ewbridge.server.lyrics_server import LyricsServer
 from ewbridge.services.category_service import CategoryService
 from ewbridge.services.song_service import SongService
@@ -32,6 +33,8 @@ class MainWindow(QMainWindow):
     def __init__(self, db_path: Path, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.db_path = db_path
+        # Ensure the DB schema exists before pages query it (normally done by app.main).
+        migrate(self.db_path)
         self.settings = load_settings()
         self.song_service = SongService(db_path)
         self.category_service = CategoryService(db_path)
@@ -43,7 +46,6 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Lyrics server", f"Could not start local lyrics server:\n{exc}")
 
         self.setWindowTitle("EasyWorship-vMix Bridge")
-        self.resize(1360, 860)
         self.setMinimumSize(1100, 700)
 
         central = QWidget()
@@ -126,7 +128,33 @@ class MainWindow(QMainWindow):
             self.lyrics_server.publish(self.presentation_page.current_payload())
         except Exception:
             pass
-        self.status.showMessage(f"Settings saved | Server: {self.lyrics_server.url} | DB: {self.db_path}")
+
+        # Host/port changes require restart because the server is already running.
+        current_url = self.lyrics_server.url
+        configured_url = f"http://{settings.server_host}:{settings.server_port}/display"
+        if configured_url != current_url:
+            self.server_label.setText(f"Server: {current_url}\n(Restart to use {configured_url})")
+            self.settings_page.set_server_url(current_url)
+            self.presentation_page.set_server_url(current_url)
+            self.status.showMessage(
+                f"Settings saved. Display updated now. Server URL change needs restart ({current_url} -> {configured_url}) | DB: {self.db_path}"
+            )
+        else:
+            self.server_label.setText(f"Server: {current_url}")
+            self.settings_page.set_server_url(current_url)
+            self.presentation_page.set_server_url(current_url)
+            self.status.showMessage(f"Settings saved and applied | Server: {current_url} | DB: {self.db_path}")
+
+    def closeEvent(self, event) -> None:  # type: ignore[override]
+        # Persist window size on exit while preserving any other saved settings.
+        try:
+            latest = load_settings()
+            latest.window_width = int(self.width())
+            latest.window_height = int(self.height())
+            save_settings(latest)
+        except Exception:
+            pass
+        super().closeEvent(event)
 
     def switch_page(self, index: int) -> None:
         self.stack.setCurrentIndex(index)

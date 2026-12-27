@@ -121,6 +121,7 @@ class PresentationPage(QWidget):
     def set_server_url(self, url: str) -> None:
         self._server_url = url
         self.subtitle.setText("Select a song, preview slides, and control live output. vMix Browser source URL: " + (url or "(server not started)"))
+        self.subtitle.setToolTip(self._server_url)
 
     def refresh(self) -> None:
         self.refresh_songs()

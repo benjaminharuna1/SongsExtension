@@ -195,7 +195,9 @@ class LyricsServer:
 
     def set_config(self, config: dict[str, Any]) -> None:
         self._config = {**_default_config(), **(config or {})}
-        self._state = {**_default_state(), **{k: v for k, v in self._state.items() if k != "config"}, "config": self._config}
+        # Preserve current slide/content; only update config.
+        current = {k: v for k, v in self._state.items() if k != "config"}
+        self._state = {**_default_state(), **current, "config": self._config}
         if self._socketio is not None:
             try:
                 self._socketio.emit("state", self._state)
@@ -204,7 +206,9 @@ class LyricsServer:
 
     def publish(self, payload: dict[str, Any]) -> None:
         base = {k: v for k, v in self._state.items() if k != "config"}
-        self._state = {**_default_state(), **base, **(payload or {}), "config": self._config}
+        merged = {**_default_state(), **base, **(payload or {})}
+        merged["config"] = self._config
+        self._state = merged
         if self._socketio is not None:
             try:
                 self._socketio.emit("state", self._state)
