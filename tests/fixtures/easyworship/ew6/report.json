@@ -1,0 +1,47 @@
+{
+  "source_folder": "tests\\fixtures\\easyworship\\ew6",
+  "songs_db": "tests\\fixtures\\easyworship\\ew6\\Songs.db",
+  "words_db": "tests\\fixtures\\easyworship\\ew6\\SongWords.db",
+  "songs_detected": 4,
+  "songs_extracted": 4,
+  "songs_with_missing_lyrics": 1,
+  "songs_with_missing_metadata": 0,
+  "songs_with_errors": 0,
+  "errors": [],
+  "sample": [
+    {
+      "source_row_id": 1,
+      "title": "Amazing Grace",
+      "author": "John Newton",
+      "copyright": "Public Domain",
+      "administrator": "",
+      "reference_number": "",
+      "tags": "",
+      "description": "",
+      "sections": [
+        {
+          "section_type": "verse",
+          "section_label": "Verse 1",
+          "content": "Amazing grace how sweet the sound,\nThat saved a wretch like me;\nI once was lost, but now am found\nWas blind, but now I see."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 2",
+          "content": "T'was grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 3",
+          "content": "Through many dangers, toil and snares,\nI have already come;\n'Tis grace has brought me safe thus far,\nAnd grace will lead me home."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 4",
+          "content": "When we've been there ten thousand years\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we've first begun."
+        }
+      ],
+      "raw_lyrics": "Verse 1\nAmazing grace how sweet the sound,\nThat saved a wretch like me;\nI once was lost, but now am found\nWas blind, but now I see.\n\nVerse 2\nT'was grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed.\n\nVerse 3\nThrough many dangers, toil and snares,\nI have already come;\n'Tis grace has brought me safe thus far,\nAnd grace will lead me home.\n\nVerse 4\nWhen we've been there ten thousand years\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we've first begun.",
+      "warnings": []
+    }
+  ]
+}

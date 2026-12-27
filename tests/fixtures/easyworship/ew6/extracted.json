@@ -1,0 +1,320 @@
+{
+  "report": {
+    "source_folder": "tests\\fixtures\\easyworship\\ew6",
+    "songs_db": "tests\\fixtures\\easyworship\\ew6\\Songs.db",
+    "words_db": "tests\\fixtures\\easyworship\\ew6\\SongWords.db",
+    "songs_detected": 4,
+    "songs_extracted": 4,
+    "songs_with_missing_lyrics": 1,
+    "songs_with_missing_metadata": 0,
+    "songs_with_errors": 0,
+    "errors": [],
+    "sample": [
+      {
+        "source_row_id": 1,
+        "title": "Amazing Grace",
+        "author": "John Newton",
+        "copyright": "Public Domain",
+        "administrator": "",
+        "reference_number": "",
+        "tags": "",
+        "description": "",
+        "sections": [
+          {
+            "section_type": "verse",
+            "section_label": "Verse 1",
+            "content": "Amazing grace how sweet the sound,\nThat saved a wretch like me;\nI once was lost, but now am found\nWas blind, but now I see."
+          },
+          {
+            "section_type": "verse",
+            "section_label": "Verse 2",
+            "content": "T'was grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed."
+          },
+          {
+            "section_type": "verse",
+            "section_label": "Verse 3",
+            "content": "Through many dangers, toil and snares,\nI have already come;\n'Tis grace has brought me safe thus far,\nAnd grace will lead me home."
+          },
+          {
+            "section_type": "verse",
+            "section_label": "Verse 4",
+            "content": "When we've been there ten thousand years\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we've first begun."
+          }
+        ],
+        "raw_lyrics": "Verse 1\nAmazing grace how sweet the sound,\nThat saved a wretch like me;\nI once was lost, but now am found\nWas blind, but now I see.\n\nVerse 2\nT'was grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed.\n\nVerse 3\nThrough many dangers, toil and snares,\nI have already come;\n'Tis grace has brought me safe thus far,\nAnd grace will lead me home.\n\nVerse 4\nWhen we've been there ten thousand years\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we've first begun.",
+        "warnings": []
+      }
+    ]
+  },
+  "songs_schema": {
+    "path": "tests\\fixtures\\easyworship\\ew6\\Songs.db",
+    "tables": [
+      {
+        "name": "revision",
+        "sql": "CREATE TABLE revision (\r\n\"rowid\"       integer PRIMARY KEY NOT NULL,\r\nrevision_num  integer,\r\ntablename     text NOT NULL,\r\n\"key\"         int8\r\n)",
+        "columns": [
+          {
+            "name": "rowid",
+            "type": "INTEGER"
+          },
+          {
+            "name": "revision_num",
+            "type": "INTEGER"
+          },
+          {
+            "name": "tablename",
+            "type": "TEXT"
+          },
+          {
+            "name": "key",
+            "type": "int8"
+          }
+        ]
+      },
+      {
+        "name": "song",
+        "sql": "CREATE TABLE song (\r\n\"rowid\"           integer PRIMARY KEY AUTOINCREMENT NOT NULL UNIQUE,\r\nsong_item_uid     text UNIQUE,\r\nsong_rev_uid      text,\r\nsong_uid          text,\r\ntitle             text NOT NULL COLLATE NOCASE,\r\nauthor            text COLLATE NOCASE,\r\ncopyright         text COLLATE NOCASE,\r\nadministrator     text COLLATE NOCASE,\r\ndescription       text,\r\ntags              text,\r\nreference_number  text,\r\nvendor_id         integer,\r\npresentation_id   integer,\r\nlayout_revision   integer DEFAULT 1,\r\nrevision          integer DEFAULT 1\r\n)",
+        "columns": [
+          {
+            "name": "rowid",
+            "type": "INTEGER"
+          },
+          {
+            "name": "song_item_uid",
+            "type": "TEXT"
+          },
+          {
+            "name": "song_rev_uid",
+            "type": "TEXT"
+          },
+          {
+            "name": "song_uid",
+            "type": "TEXT"
+          },
+          {
+            "name": "title",
+            "type": "TEXT"
+          },
+          {
+            "name": "author",
+            "type": "TEXT"
+          },
+          {
+            "name": "copyright",
+            "type": "TEXT"
+          },
+          {
+            "name": "administrator",
+            "type": "TEXT"
+          },
+          {
+            "name": "description",
+            "type": "TEXT"
+          },
+          {
+            "name": "tags",
+            "type": "TEXT"
+          },
+          {
+            "name": "reference_number",
+            "type": "TEXT"
+          },
+          {
+            "name": "vendor_id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "presentation_id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "layout_revision",
+            "type": "INTEGER"
+          },
+          {
+            "name": "revision",
+            "type": "INTEGER"
+          }
+        ]
+      },
+      {
+        "name": "sqlite_sequence",
+        "sql": "CREATE TABLE sqlite_sequence(name,seq)",
+        "columns": [
+          {
+            "name": "name",
+            "type": ""
+          },
+          {
+            "name": "seq",
+            "type": ""
+          }
+        ]
+      }
+    ]
+  },
+  "words_schema": {
+    "path": "tests\\fixtures\\easyworship\\ew6\\SongWords.db",
+    "tables": [
+      {
+        "name": "word",
+        "sql": "CREATE TABLE word (\r\n\"rowid\"                 integer PRIMARY KEY NOT NULL UNIQUE,\r\nsong_id                 integer,\r\nwords                   rtf,\r\nslide_uids              text,\r\nslide_layout_revisions  int64a,\r\nslide_revisions         int64a\r\n)",
+        "columns": [
+          {
+            "name": "rowid",
+            "type": "INTEGER"
+          },
+          {
+            "name": "song_id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "words",
+            "type": "rtf"
+          },
+          {
+            "name": "slide_uids",
+            "type": "TEXT"
+          },
+          {
+            "name": "slide_layout_revisions",
+            "type": "int64a"
+          },
+          {
+            "name": "slide_revisions",
+            "type": "int64a"
+          }
+        ]
+      }
+    ]
+  },
+  "songs": [
+    {
+      "source_row_id": 1,
+      "title": "Amazing Grace",
+      "author": "John Newton",
+      "copyright": "Public Domain",
+      "administrator": "",
+      "reference_number": "",
+      "tags": "",
+      "description": "",
+      "sections": [
+        {
+          "section_type": "verse",
+          "section_label": "Verse 1",
+          "content": "Amazing grace how sweet the sound,\nThat saved a wretch like me;\nI once was lost, but now am found\nWas blind, but now I see."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 2",
+          "content": "T'was grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 3",
+          "content": "Through many dangers, toil and snares,\nI have already come;\n'Tis grace has brought me safe thus far,\nAnd grace will lead me home."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 4",
+          "content": "When we've been there ten thousand years\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we've first begun."
+        }
+      ],
+      "raw_lyrics": "Verse 1\nAmazing grace how sweet the sound,\nThat saved a wretch like me;\nI once was lost, but now am found\nWas blind, but now I see.\n\nVerse 2\nT'was grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed.\n\nVerse 3\nThrough many dangers, toil and snares,\nI have already come;\n'Tis grace has brought me safe thus far,\nAnd grace will lead me home.\n\nVerse 4\nWhen we've been there ten thousand years\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we've first begun.",
+      "warnings": []
+    },
+    {
+      "source_row_id": 2,
+      "title": "Beautiful Garden Of Prayer",
+      "author": "Eleanor Allen Schroll James H. Fillmore",
+      "copyright": "Public Domain",
+      "administrator": "",
+      "reference_number": "",
+      "tags": "",
+      "description": "",
+      "sections": [
+        {
+          "section_type": "chorus",
+          "section_label": "Chorus 1",
+          "content": "O the beautiful garden, the garden of prayer,\nO the beautiful garden of prayer.\nThere my Savior awaits, and He opens the gates\nTo the beautiful garden of prayer."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 1",
+          "content": "There's a garden where Jesus is waiting,\nThere's a place that is wondrously fair.\nFor it glows with the light of His presence,\n'Tis the beautiful garden of prayer."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 2",
+          "content": "There's a garden where Jesus is waiting,\nAnd I go with my burden and care.\nJust to learn from His lips, words of comfort,\nIn the beautiful garden of prayer."
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 3",
+          "content": "There's a garden where Jesus is waiting,\nAnd He bids you to come meet Him there,\nJust to bow and receive a new blessing,\nIn the beautiful garden of prayer."
+        }
+      ],
+      "raw_lyrics": "Chorus 1\nO the beautiful garden, the garden of prayer,\nO the beautiful garden of prayer.\nThere my Savior awaits, and He opens the gates\nTo the beautiful garden of prayer.\n\nVerse 1\nThere's a garden where Jesus is waiting,\nThere's a place that is wondrously fair.\nFor it glows with the light of His presence,\n'Tis the beautiful garden of prayer.\n\nVerse 2\nThere's a garden where Jesus is waiting,\nAnd I go with my burden and care.\nJust to learn from His lips, words of comfort,\nIn the beautiful garden of prayer.\n\nVerse 3\nThere's a garden where Jesus is waiting,\nAnd He bids you to come meet Him there,\nJust to bow and receive a new blessing,\nIn the beautiful garden of prayer.",
+      "warnings": []
+    },
+    {
+      "source_row_id": 3,
+      "title": "Vi pløjed og vi så'de",
+      "author": "Matthias Claudius",
+      "copyright": "Public Domain",
+      "administrator": "",
+      "reference_number": "Den Danske",
+      "tags": "",
+      "description": "",
+      "sections": [
+        {
+          "section_type": "verse",
+          "section_label": "Verse 1",
+          "content": "Vi pløjed og vi så'de\nvor sæd i sorten jord,\nså bad vi ham os hjælpe,\nsom højt i Himlen bor,\nog han lod snefald hegne\nmod frosten barsk og hård,\nhan lod det tø og regne\nog varme mildt i vår."
+        },
+        {
+          "section_type": "chorus",
+          "section_label": "Chorus",
+          "content": "Alle gode gaver\nde kommer ovenned,\nså tak da Gud, ja, pris dog Gud\nfor al hans kærlighed!"
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 2",
+          "content": "Han er jo den, hvis vilje\nopholder alle ting,\nhan klæder markens lilje\nog runder himlens ring,\nham lyder vind og vove,\nham rører ravnes nød,\nhvi skulle ej hans småbørn\nda og få dagligt brød?"
+        },
+        {
+          "section_type": "chorus",
+          "section_label": "Chorus",
+          "content": "Alle gode gaver\nde kommer ovenned,\nså tak da Gud, ja, pris dog Gud\nfor al hans kærlighed!"
+        },
+        {
+          "section_type": "verse",
+          "section_label": "Verse 3",
+          "content": "Ja, tak, du kære Fader,\nså mild, så rig, så rund,\nfor korn i hæs og lader,\nfor godt i allen stund!\nVi kan jo intet give,\nsom nogen ting er værd,\nmen tag vort stakkels hjerte,\nså ringe som det er!"
+        },
+        {
+          "section_type": "chorus",
+          "section_label": "Chorus",
+          "content": "Alle gode gaver\nde kommer ovenned,\nså tak da Gud, ja, pris dog Gud\nfor al hans kærlighed!"
+        }
+      ],
+      "raw_lyrics": "Verse 1\nVi pløjed og vi så'de\nvor sæd i sorten jord,\nså bad vi ham os hjælpe,\nsom højt i Himlen bor,\nog han lod snefald hegne\nmod frosten barsk og hård,\nhan lod det tø og regne\nog varme mildt i vår.\n\nChorus\nAlle gode gaver\nde kommer ovenned,\nså tak da Gud, ja, pris dog Gud\nfor al hans kærlighed!\n\nVerse 2\nHan er jo den, hvis vilje\nopholder alle ting,\nhan klæder markens lilje\nog runder himlens ring,\nham lyder vind og vove,\nham rører ravnes nød,\nhvi skulle ej hans småbørn\nda og få dagligt brød?\n\nChorus\nAlle gode gaver\nde kommer ovenned,\nså tak da Gud, ja, pris dog Gud\nfor al hans kærlighed!\n\nVerse 3\nJa, tak, du kære Fader,\nså mild, så rig, så rund,\nfor korn i hæs og lader,\nfor godt i allen stund!\nVi kan jo intet give,\nsom nogen ting er værd,\nmen tag vort stakkels hjerte,\nså ringe som det er!\n\nChorus\nAlle gode gaver\nde kommer ovenned,\nså tak da Gud, ja, pris dog Gud\nfor al hans kærlighed!",
+      "warnings": []
+    },
+    {
+      "source_row_id": 4,
+      "title": "A Heart Like Thine",
+      "author": "Judson Van DeVenter",
+      "copyright": "Public Domain",
+      "administrator": "",
+      "reference_number": "",
+      "tags": "",
+      "description": "",
+      "sections": [],
+      "raw_lyrics": "",
+      "warnings": [
+        "missing_lyrics"
+      ]
+    }
+  ]
+}
