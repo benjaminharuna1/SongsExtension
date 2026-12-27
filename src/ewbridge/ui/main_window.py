@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.config.settings import load_settings
+from ewbridge.config.settings import AppSettings, display_config_from_settings, load_settings
 from ewbridge.server.lyrics_server import LyricsServer
 from ewbridge.services.category_service import CategoryService
 from ewbridge.services.song_service import SongService
@@ -24,7 +24,7 @@ from ewbridge.ui.pages.categories_page import CategoriesPage
 from ewbridge.ui.pages.dashboard_page import DashboardPage
 from ewbridge.ui.pages.import_page import ImportPage
 from ewbridge.ui.pages.presentation_page import PresentationPage
-from ewbridge.ui.pages.placeholder_page import PlaceholderPage
+from ewbridge.ui.pages.settings_page import SettingsPage
 from ewbridge.ui.pages.song_library_page import SongLibraryPage
 
 
@@ -36,12 +36,13 @@ class MainWindow(QMainWindow):
         self.song_service = SongService(db_path)
         self.category_service = CategoryService(db_path)
         self.lyrics_server = LyricsServer(host=self.settings.server_host, port=self.settings.server_port)
+        self.lyrics_server.set_config(display_config_from_settings(self.settings))
         try:
             self.lyrics_server.start()
         except Exception as exc:
             QMessageBox.warning(self, "Lyrics server", f"Could not start local lyrics server:\n{exc}")
 
-        self.setWindowTitle("EasyWorship–vMix Bridge")
+        self.setWindowTitle("EasyWorship-vMix Bridge")
         self.resize(1360, 860)
         self.setMinimumSize(1100, 700)
 
@@ -58,7 +59,7 @@ class MainWindow(QMainWindow):
         nav_layout.setContentsMargins(14, 18, 14, 18)
         nav_layout.setSpacing(8)
 
-        app_title = QLabel("EasyWorship–vMix\nBridge")
+        app_title = QLabel("EasyWorship-vMix\nBridge")
         app_title.setObjectName("AppTitle")
         nav_layout.addWidget(app_title)
         nav_layout.addSpacing(10)
@@ -70,10 +71,7 @@ class MainWindow(QMainWindow):
         self.import_page = ImportPage(db_path)
         self.categories_page = CategoriesPage(self.category_service)
         self.presentation_page = PresentationPage(self.song_service, self.category_service, server_url=self.lyrics_server.url)
-        self.settings_page = PlaceholderPage(
-            "Settings",
-            f"Local lyrics server: {self.lyrics_server.url}\n\nUse this URL as a vMix Browser Input source. Settings UI (port/host/theme) will be expanded in a later phase.",
-        )
+        self.settings_page = SettingsPage(server_url=self.lyrics_server.url)
 
         self.pages = [
             ("Dashboard", self.dashboard_page),
@@ -116,8 +114,19 @@ class MainWindow(QMainWindow):
         self.dashboard_page.open_presentation_requested.connect(lambda: self.switch_page(4))
         self.presentation_page.live_state_changed.connect(self.lyrics_server.publish)
         self.presentation_page.live_cleared.connect(self.lyrics_server.clear)
+        self.settings_page.settings_saved.connect(self._apply_settings)
 
         self.switch_page(0)
+
+    def _apply_settings(self, settings: AppSettings) -> None:
+        self.settings = settings
+        self.lyrics_server.set_config(display_config_from_settings(settings))
+        # push current slide so display updates immediately
+        try:
+            self.lyrics_server.publish(self.presentation_page.current_payload())
+        except Exception:
+            pass
+        self.status.showMessage(f"Settings saved | Server: {self.lyrics_server.url} | DB: {self.db_path}")
 
     def switch_page(self, index: int) -> None:
         self.stack.setCurrentIndex(index)

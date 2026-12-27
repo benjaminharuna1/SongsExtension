@@ -15,18 +15,18 @@ DISPLAY_HTML = r"""<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>EWBridge Lyrics Display</title>
   <style>
-    html, body { margin:0; padding:0; width:100%; height:100%; background:transparent; overflow:hidden; }
-    body { font-family: Arial, Helvetica, sans-serif; }
+    html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; }
+    body { background: transparent; }
     .wrap { position:absolute; inset:0; display:flex; align-items:flex-end; justify-content:center; padding:5vh 6vw; box-sizing:border-box; }
-    .card { width:100%; text-align:center; }
-    .title { font-size:2.0vw; color:#f5f5f5; opacity:0.9; margin-bottom:0.8vh; text-shadow:0 2px 8px rgba(0,0,0,0.85); }
-    .section { font-size:1.2vw; color:#dddddd; opacity:0.85; margin-bottom:1.2vh; text-shadow:0 2px 6px rgba(0,0,0,0.85); }
-    .text { font-size:3.3vw; line-height:1.25; color:#ffffff; white-space:pre-wrap; font-weight:700; text-shadow:0 3px 14px rgba(0,0,0,0.95); }
+    .card { width:100%; }
+    .title { margin-bottom:0.8vh; text-shadow:0 2px 8px rgba(0,0,0,0.85); }
+    .section { margin-bottom:1.2vh; text-shadow:0 2px 6px rgba(0,0,0,0.85); }
+    .text { white-space:pre-wrap; font-weight:700; text-shadow:0 3px 14px rgba(0,0,0,0.95); line-height:1.25; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div class="card">
+    <div class="card" id="card">
       <div id="title" class="title"></div>
       <div id="section" class="section"></div>
       <div id="text" class="text"></div>
@@ -37,27 +37,87 @@ DISPLAY_HTML = r"""<!doctype html>
     const titleEl = document.getElementById('title');
     const sectionEl = document.getElementById('section');
     const textEl = document.getElementById('text');
+    const cardEl = document.getElementById('card');
+    function applyConfig(cfg) {
+      cfg = cfg || {};
+      const ff = cfg.font_family || 'Arial, Helvetica, sans-serif';
+      document.body.style.background = cfg.background_color || 'transparent';
+      cardEl.style.textAlign = cfg.text_align || 'center';
+      titleEl.style.fontFamily = ff;
+      sectionEl.style.fontFamily = ff;
+      textEl.style.fontFamily = ff;
+      titleEl.style.color = cfg.title_color || '#F5F5F5';
+      sectionEl.style.color = cfg.section_color || '#DDDDDD';
+      textEl.style.color = cfg.text_color || '#FFFFFF';
+      titleEl.style.fontSize = (cfg.title_font_size_px || 42) + 'px';
+      sectionEl.style.fontSize = (cfg.section_font_size_px || 28) + 'px';
+      textEl.style.fontSize = (cfg.lyrics_font_size_px || 64) + 'px';
+    }
     function render(payload) {
       payload = payload || {};
+      window.__last = payload;
+      const cfg = payload.config || {};
+      applyConfig(cfg);
       const text = payload.text || '';
-      titleEl.textContent = payload.title || '';
-      sectionEl.textContent = payload.section || '';
+      const showTitle = cfg.show_title !== false;
+      const showSection = cfg.show_section_label !== false;
+      titleEl.textContent = (showTitle ? (payload.title || '') : '');
+      sectionEl.textContent = (showSection ? (payload.section || '') : '');
       textEl.textContent = text;
-      titleEl.style.visibility = text ? 'visible' : 'hidden';
-      sectionEl.style.visibility = (text && payload.section) ? 'visible' : 'hidden';
+      titleEl.style.display = (text && showTitle && titleEl.textContent) ? 'block' : 'none';
+      sectionEl.style.display = (text && showSection && sectionEl.textContent) ? 'block' : 'none';
+      textEl.style.display = text ? 'block' : 'none';
     }
-    render({{ initial_state | tojson }});
-    const socket = io();
-    socket.on('state', render);
-    socket.on('slide', render);
+    const initial = {{ initial_state | tojson }};
+    render(initial);
+
+    // Realtime via Socket.IO when available; fallback to polling for offline use.
+    let socketOk = false;
+    try {
+      if (typeof io !== 'undefined') {
+        const socket = io({ timeout: 2000, reconnectionAttempts: 5 });
+        socket.on('connect', () => { socketOk = true; });
+        socket.on('disconnect', () => { socketOk = false; });
+        socket.on('state', render);
+        socket.on('slide', render);
+      }
+    } catch (e) { socketOk = false; }
+
+    async function poll() {
+      if (socketOk) return;
+      try {
+        const res = await fetch('/health', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.state) render(data.state);
+        }
+      } catch (e) { /* ignore */ }
+    }
+    setInterval(poll, 500);
   </script>
 </body>
 </html>
 """
 
 
+def _default_config() -> dict[str, Any]:
+    return {
+        "show_title": True,
+        "show_section_label": True,
+        "title_font_size_px": 42,
+        "section_font_size_px": 28,
+        "lyrics_font_size_px": 64,
+        "text_color": "#FFFFFF",
+        "title_color": "#F5F5F5",
+        "section_color": "#DDDDDD",
+        "background_color": "transparent",
+        "text_align": "center",
+        "font_family": "Arial, Helvetica, sans-serif",
+    }
+
+
 def _default_state() -> dict[str, Any]:
-    return {"title": "", "author": "", "section": "", "section_type": "", "text": "", "index": -1, "total": 0}
+    return {"title": "", "author": "", "section": "", "section_type": "", "text": "", "index": -1, "total": 0, "config": _default_config()}
 
 
 @dataclass
@@ -65,6 +125,7 @@ class LyricsServer:
     host: str = "127.0.0.1"
     port: int = 8765
     _state: dict[str, Any] = field(default_factory=_default_state)
+    _config: dict[str, Any] = field(default_factory=_default_config)
     _thread: threading.Thread | None = None
     _socketio: SocketIO | None = None
     _app: Flask | None = None
@@ -86,7 +147,7 @@ class LyricsServer:
 
         @app.get("/health")
         def health():
-            return jsonify({"ok": True, "state": self._state})
+            return jsonify({"ok": True, "state": self._state, "config": self._config})
 
         @socketio.on("connect")
         def on_connect():
@@ -107,6 +168,7 @@ class LyricsServer:
         if self.is_running:
             return
         self.error = None
+        self._state = {**_default_state(), "config": {**_default_config(), **self._config}}
         self._build()
         assert self._app is not None
         assert self._socketio is not None
@@ -122,8 +184,18 @@ class LyricsServer:
         self._thread.start()
         self._started = True
 
+    def set_config(self, config: dict[str, Any]) -> None:
+        self._config = {**_default_config(), **(config or {})}
+        self._state = {**_default_state(), **{k: v for k, v in self._state.items() if k != "config"}, "config": self._config}
+        if self._socketio is not None:
+            try:
+                self._socketio.emit("state", self._state)
+            except Exception:
+                pass
+
     def publish(self, payload: dict[str, Any]) -> None:
-        self._state = {**_default_state(), **(payload or {})}
+        base = {k: v for k, v in self._state.items() if k != "config"}
+        self._state = {**_default_state(), **base, **(payload or {}), "config": self._config}
         if self._socketio is not None:
             try:
                 self._socketio.emit("state", self._state)

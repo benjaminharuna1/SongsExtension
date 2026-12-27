@@ -17,6 +17,19 @@ class AppSettings:
     server_host: str = "127.0.0.1"
     server_port: int = 8765
 
+    # Live display / vMix browser output
+    show_title: bool = True
+    show_section_label: bool = True
+    title_font_size_px: int = 42
+    section_font_size_px: int = 28
+    lyrics_font_size_px: int = 64
+    text_color: str = "#FFFFFF"
+    title_color: str = "#F5F5F5"
+    section_color: str = "#DDDDDD"
+    background_color: str = "transparent"
+    text_align: str = "center"  # left|center|right
+    font_family: str = "Arial, Helvetica, sans-serif"
+
     def resolved_db_path(self) -> Path:
         value = (self.db_path or "").strip()
         return Path(value) if value else db_path()
@@ -24,6 +37,14 @@ class AppSettings:
 
 def _defaults() -> AppSettings:
     return AppSettings(db_path=str(db_path()))
+
+
+def _clamp_int(value: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        v = int(value)
+    except Exception:
+        return default
+    return max(lo, min(hi, v))
 
 
 def load_settings(path: Path | None = None) -> AppSettings:
@@ -40,14 +61,20 @@ def load_settings(path: Path | None = None) -> AppSettings:
     for key in data:
         if key in raw and raw[key] is not None:
             data[key] = raw[key]
-    # basic validation
-    try:
-        data["server_port"] = int(data.get("server_port", defaults.server_port))
-    except Exception:
-        data["server_port"] = defaults.server_port
-    if not (1 <= int(data["server_port"]) <= 65535):
-        data["server_port"] = defaults.server_port
-    data["server_host"] = str(data.get("server_host") or defaults.server_host)
+    data["server_port"] = _clamp_int(data.get("server_port"), defaults.server_port, 1, 65535)
+    data["server_host"] = str(data.get("server_host") or defaults.server_host).strip() or defaults.server_host
+    data["title_font_size_px"] = _clamp_int(data.get("title_font_size_px"), defaults.title_font_size_px, 10, 200)
+    data["section_font_size_px"] = _clamp_int(data.get("section_font_size_px"), defaults.section_font_size_px, 10, 200)
+    data["lyrics_font_size_px"] = _clamp_int(data.get("lyrics_font_size_px"), defaults.lyrics_font_size_px, 10, 300)
+    for k in ("show_title", "show_section_label"):
+        data[k] = bool(data[k])
+    if data.get("text_align") not in {"left", "center", "right"}:
+        data["text_align"] = "center"
+    for k in ("text_color", "title_color", "section_color", "background_color", "font_family", "theme"):
+        data[k] = str(data.get(k) or getattr(defaults, k))
+    data["db_path"] = str(data.get("db_path") or "")
+    data["window_width"] = _clamp_int(data.get("window_width"), defaults.window_width, 800, 4000)
+    data["window_height"] = _clamp_int(data.get("window_height"), defaults.window_height, 600, 3000)
     return AppSettings(**data)
 
 
@@ -55,3 +82,19 @@ def save_settings(settings: AppSettings, path: Path | None = None) -> None:
     target = path or settings_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
+
+
+def display_config_from_settings(settings: AppSettings) -> dict[str, Any]:
+    return {
+        "show_title": settings.show_title,
+        "show_section_label": settings.show_section_label,
+        "title_font_size_px": settings.title_font_size_px,
+        "section_font_size_px": settings.section_font_size_px,
+        "lyrics_font_size_px": settings.lyrics_font_size_px,
+        "text_color": settings.text_color,
+        "title_color": settings.title_color,
+        "section_color": settings.section_color,
+        "background_color": settings.background_color,
+        "text_align": settings.text_align,
+        "font_family": settings.font_family,
+    }
