@@ -12,11 +12,11 @@ os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
-from ewbridge.config.settings import AppSettings, display_config_from_settings
-from ewbridge.services.category_service import CategoryService
-from ewbridge.services.song_service import SongService
-from ewbridge.ui.live_preview import LiveDisplayPreview
-from ewbridge.ui.pages.presentation_page import PresentationPage
+from songbridge.config.settings import AppSettings, display_config_from_settings
+from songbridge.services.category_service import CategoryService
+from songbridge.services.song_service import SongService
+from songbridge.ui.live_preview import LiveDisplayPreview
+from songbridge.ui.pages.presentation_page import PresentationPage
 
 
 def _create_song(songs: SongService, title: str, content: str = "Line one\nLine two") -> int:
@@ -107,7 +107,7 @@ def test_schedule_add_remove_save_open_roundtrip(qapp, db_path: Path, tmp_path: 
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(save_path), "Presentation files (*.json)"))
     page.save_schedule_file()
     data = json.loads(save_path.read_text(encoding="utf-8"))
-    assert data["format"] == "ewbridge-schedule"
+    assert data["format"] == "songbridge-schedule"
     assert [entry["song_id"] for entry in data["songs"]] == [first_id]
     assert data["songs"][0]["title"] == "First Song"
 
@@ -152,8 +152,9 @@ def test_open_add_songs_dialog_adds_selected_songs(qapp, db_path: Path, monkeypa
     class FakeDialog:
         DialogCode = QDialog.DialogCode
 
-        def __init__(self, song_service, parent=None):
+        def __init__(self, song_service, category_service=None, parent=None):
             self.song_service = song_service
+            self.category_service = category_service
 
         def exec(self):
             return QDialog.DialogCode.Accepted
@@ -162,7 +163,7 @@ def test_open_add_songs_dialog_adds_selected_songs(qapp, db_path: Path, monkeypa
             return [first_id, second_id]
 
     monkeypatch.setattr(
-        "ewbridge.ui.pages.presentation_page.AddSongsToScheduleDialog",
+        "songbridge.ui.pages.presentation_page.AddSongsToScheduleDialog",
         FakeDialog,
     )
     page.open_add_songs_dialog()

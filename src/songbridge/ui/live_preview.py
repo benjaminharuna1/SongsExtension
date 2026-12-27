@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
-from ewbridge.server.lyrics_server import render_display_html
+from songbridge.server.lyrics_server import render_display_html
 
 logger = logging.getLogger(__name__)
 

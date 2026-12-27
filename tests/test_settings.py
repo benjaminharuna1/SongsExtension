@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ewbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
-from ewbridge.server.lyrics_server import LyricsServer
+from songbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
+from songbridge.server.lyrics_server import LyricsServer
 
 
 def test_display_config_from_settings_defaults():

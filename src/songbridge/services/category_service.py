@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ewbridge.models.category import Category
+from songbridge.models.category import Category
 
 
 def _utc_now() -> str:
@@ -25,7 +25,7 @@ class CategoryService:
         self.db_path = db_path
 
     def _connect(self) -> sqlite3.Connection:
-        from ewbridge.db.connection import connect
+        from songbridge.db.connection import connect
 
         return connect(self.db_path)
 

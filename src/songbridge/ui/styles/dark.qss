@@ -1,4 +1,4 @@
-/* EasyWorship–vMix Bridge - dark base theme */
+/* SongBridge - dark base theme */
 QWidget {
     background-color: #1e1f24;
     color: #e8e8ea;

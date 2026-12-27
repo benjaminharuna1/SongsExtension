@@ -4,8 +4,8 @@ import re
 import shutil
 from pathlib import Path
 
-from ewbridge.importers.easyworship.discovery import discover_easyworship_installations
-from ewbridge.services.import_service import EasyWorshipImportService
+from songbridge.importers.easyworship.discovery import discover_easyworship_installations
+from songbridge.services.import_service import EasyWorshipImportService
 
 
 def test_discovery_finds_data_and_archive(tmp_path: Path):

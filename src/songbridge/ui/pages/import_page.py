@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.importers.easyworship.discovery import EasyWorshipInstallation, discover_easyworship_installations
-from ewbridge.services.import_service import EasyWorshipImportService
+from songbridge.importers.easyworship.discovery import EasyWorshipInstallation, discover_easyworship_installations
+from songbridge.services.import_service import EasyWorshipImportService
 
 
 class ImportPage(QWidget):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ewbridge.services.lyrics_parser import PLACEHOLDER_LABEL, infer_section_type, parse_quick_lyrics, sections_to_quick_text
+from songbridge.services.lyrics_parser import PLACEHOLDER_LABEL, infer_section_type, parse_quick_lyrics, sections_to_quick_text
 
 
 def test_parse_quick_lyrics_blank_line_sections_get_placeholders():

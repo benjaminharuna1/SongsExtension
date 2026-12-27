@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ewbridge.db.migrations import delete_song_fts, rebuild_song_fts
-from ewbridge.models.song import Song, SongSection
+from songbridge.db.migrations import delete_song_fts, rebuild_song_fts
+from songbridge.models.song import Song, SongSection
 
 
 def _utc_now() -> str:
@@ -101,7 +101,7 @@ class SongService:
         self.db_path = db_path
 
     def _connect(self) -> sqlite3.Connection:
-        from ewbridge.db.connection import connect
+        from songbridge.db.connection import connect
 
         return connect(self.db_path)
 
@@ -188,6 +188,23 @@ class SongService:
             delete_song_fts(conn, song_id)
             conn.execute("DELETE FROM songs WHERE id = ?", (song_id,))
             conn.commit()
+
+    def set_songs_category(self, song_ids: list[int], category_id: int | None) -> int:
+        now = _utc_now()
+        updated = 0
+        with self._connect() as conn:
+            for raw_id in song_ids:
+                try:
+                    song_id = int(raw_id)
+                except Exception:
+                    continue
+                cur = conn.execute(
+                    "UPDATE songs SET category_id = ?, updated_at = ? WHERE id = ?",
+                    (category_id or None, now, song_id),
+                )
+                updated += max(0, cur.rowcount)
+            conn.commit()
+        return updated
 
     def get_song(self, song_id: int) -> Song | None:
         with self._connect() as conn:

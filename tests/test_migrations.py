@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from ewbridge.db.migrations import SCHEMA_VERSION, get_user_version, migrate
-from ewbridge.db.connection import connect
+from songbridge.db.migrations import SCHEMA_VERSION, get_user_version, migrate
+from songbridge.db.connection import connect
 
 
 def test_migrate_creates_schema(tmp_path: Path) -> None:

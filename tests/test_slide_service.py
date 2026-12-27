@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from ewbridge.models.song import Song, SongSection
-from ewbridge.services.slide_service import build_slides_for_song
+from songbridge.models.song import Song, SongSection
+from songbridge.services.slide_service import build_slides_for_song
 
 
 def _song(sections):

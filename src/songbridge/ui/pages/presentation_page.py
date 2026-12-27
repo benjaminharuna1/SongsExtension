@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QListView,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
@@ -19,15 +20,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.config.settings import AppSettings, display_config_from_settings
-from ewbridge.models.slide import Slide
-from ewbridge.services.category_service import CategoryService
-from ewbridge.services.schedule_file import load_schedule_file as read_schedule_file
-from ewbridge.services.schedule_file import save_schedule_file as write_schedule_file
-from ewbridge.services.slide_service import build_slides_for_song
-from ewbridge.services.song_service import SongService
-from ewbridge.ui.dialogs.add_songs_dialog import AddSongsToScheduleDialog
-from ewbridge.ui.live_preview import LiveDisplayPreview
+from songbridge.config.settings import AppSettings, display_config_from_settings
+from songbridge.models.slide import Slide
+from songbridge.services.category_service import CategoryService
+from songbridge.services.schedule_file import load_schedule_file as read_schedule_file
+from songbridge.services.schedule_file import save_schedule_file as write_schedule_file
+from songbridge.services.slide_service import build_slides_for_song
+from songbridge.services.song_service import SongService
+from songbridge.ui.dialogs.add_songs_dialog import AddSongsToScheduleDialog
+from songbridge.ui.live_preview import LiveDisplayPreview
 
 
 class PresentationPage(QWidget):
@@ -75,22 +76,19 @@ class PresentationPage(QWidget):
         header.addWidget(self.save_btn, 0, Qt.AlignmentFlag.AlignTop)
         root.addLayout(header)
 
-        splitter = QSplitter()
-        splitter.setOrientation(Qt.Orientation.Horizontal)
-        root.addWidget(splitter, 1)
+        schedule_panel = QWidget()
+        schedule_l = QVBoxLayout(schedule_panel)
+        schedule_l.setContentsMargins(0, 0, 0, 0)
+        schedule_l.setSpacing(6)
 
-        left = QWidget()
-        left_l = QVBoxLayout(left)
-        left_l.setContentsMargins(0, 0, 0, 0)
-        left_l.setSpacing(8)
+        schedule_header_row = QHBoxLayout()
+        schedule_header_row.setSpacing(6)
         self.schedule_header = QLabel("Schedule (0)")
-        left_l.addWidget(self.schedule_header)
-        self.schedule_list = QListWidget()
-        self.schedule_list.currentRowChanged.connect(self._on_schedule_row_changed)
-        left_l.addWidget(self.schedule_list, 1)
-
-        schedule_actions = QHBoxLayout()
-        schedule_actions.setSpacing(6)
+        schedule_header_row.addWidget(self.schedule_header)
+        self.schedule_hint = QLabel("Click Add Songs to search and add songs, or use Song Library → Add to Schedule.")
+        self.schedule_hint.setObjectName("Muted")
+        self.schedule_hint.setWordWrap(True)
+        schedule_header_row.addWidget(self.schedule_hint, 1)
         self.remove_btn = QPushButton("Remove")
         self.remove_btn.setProperty("secondary", True)
         self.remove_btn.clicked.connect(self.remove_selected_schedule_song)
@@ -100,16 +98,25 @@ class PresentationPage(QWidget):
         self.down_btn = QPushButton("Down")
         self.down_btn.setProperty("secondary", True)
         self.down_btn.clicked.connect(self.move_schedule_down)
-        schedule_actions.addWidget(self.remove_btn)
-        schedule_actions.addWidget(self.up_btn)
-        schedule_actions.addWidget(self.down_btn)
-        left_l.addLayout(schedule_actions)
+        schedule_header_row.addWidget(self.remove_btn)
+        schedule_header_row.addWidget(self.up_btn)
+        schedule_header_row.addWidget(self.down_btn)
+        schedule_l.addLayout(schedule_header_row)
 
-        self.schedule_hint = QLabel("Click Add Songs to search and add songs, or use Song Library → Add to Schedule.")
-        self.schedule_hint.setObjectName("Muted")
-        self.schedule_hint.setWordWrap(True)
-        left_l.addWidget(self.schedule_hint)
-        splitter.addWidget(left)
+        self.schedule_list = QListWidget()
+        self.schedule_list.setFlow(QListView.Flow.LeftToRight)
+        self.schedule_list.setWrapping(False)
+        self.schedule_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.schedule_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.schedule_list.setFixedHeight(74)
+        self.schedule_list.setSpacing(4)
+        self.schedule_list.currentRowChanged.connect(self._on_schedule_row_changed)
+        schedule_l.addWidget(self.schedule_list)
+        root.addWidget(schedule_panel)
+
+        splitter = QSplitter()
+        splitter.setOrientation(Qt.Orientation.Horizontal)
+        root.addWidget(splitter, 1)
 
         mid = QWidget()
         mid_l = QVBoxLayout(mid)
@@ -165,7 +172,7 @@ class PresentationPage(QWidget):
         right_l.addWidget(preview_card, 1)
         splitter.addWidget(right)
 
-        splitter.setSizes([320, 320, 640])
+        splitter.setSizes([320, 640])
         self._refresh_schedule_list()
 
     @staticmethod
@@ -220,7 +227,7 @@ class PresentationPage(QWidget):
         return len(added_indices)
 
     def open_add_songs_dialog(self) -> None:
-        dialog = AddSongsToScheduleDialog(self.song_service, self)
+        dialog = AddSongsToScheduleDialog(self.song_service, self.category_service, self)
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
         ids = dialog.selected_song_ids()

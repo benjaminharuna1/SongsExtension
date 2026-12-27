@@ -3,9 +3,9 @@ requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ewbridge"
+name = "songbridge"
 version = "0.1.0"
-description = "EasyWorship-vMix Bridge: offline song management and vMix lyrics presentation"
+description = "SongBridge: offline song management and vMix lyrics presentation"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -26,7 +26,7 @@ build = [
 ]
 
 [project.scripts]
-ewbridge = "ewbridge.app:main"
+songbridge = "songbridge.app:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

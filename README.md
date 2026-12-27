@@ -1,13 +1,14 @@
-﻿# EasyWorship-vMix Bridge
+﻿# SongBridge
 
 Offline-first Windows desktop app for managing worship songs and presenting lyrics to vMix via a local Browser Input source.
 
 ## Current status (implemented)
-- PySide6 desktop app (dark UI) with navigation: Dashboard, Song Library, Import Songs, Categories, Presentation, Settings
+- PySide6 desktop app (dark UI) with navigation: Presentation, Song Library, Import Songs, Categories, Settings; opens directly on the Presentation page
 - Local SQLite database (stdlib `sqlite3`) with versioned migrations (`PRAGMA user_version`)
 - Song management: create/edit/delete/search, categories, tags/notes, structured lyric sections, duplicate, recently used, and "Add to Schedule" action
+- Categories: create/rename/delete categories, view the songs in each category, and add songs to a category via a searchable picker
 - EasyWorship import (read-only): detects local EasyWorship installs/databases, lets you pick a version/source, previews songs, imports selected/all into local DB (duplicate handling + import history)
-- Presentation: schedule-based playlist (add songs via a searchable "Add Songs" dialog or from Song Library, remove/reorder schedule entries), slide generation from song sections, previous/next/black-clear, lines-per-slide control, save/open presentations to a JSON file, and a live output preview rendered from the same display page as the vMix output
+- Presentation: schedule-based playlist (add songs via a searchable "Add Songs" dialog with category filtering or from Song Library, remove/reorder schedule entries), slide generation from song sections, previous/next/black-clear, lines-per-slide control, save/open presentations to a JSON file, and a live output preview rendered from the same display page as the vMix output
 - Local lyrics server for vMix Browser Input (`/display`, `/health`) with live updates
 - Settings: server host/port + copy URL, show/hide title & section label, target display resolution, customizable safe margins (percent of target resolution), font sizes, colors, alignment, font family, transparent background, and a live output preview with demo text
 
@@ -25,7 +26,7 @@ pip install -e ".[dev]"
 
 ## Run
 ```powershell
-python -m ewbridge
+python -m songbridge
 ```
 
 ## Use with vMix
@@ -55,15 +56,16 @@ pytest -q
 ```
 
 ## Data locations
-- App data (DB/settings/logs): per-user app data directory (via `platformdirs`).
-- Default DB: `ewbridge.db` in the app data directory.
+- App data (DB/settings/logs): per-user app data directory for SongBridge (via `platformdirs`).
+- Default DB: `songbridge.db` in the app data directory.
+- On first launch, existing data/settings/logs from the old EasyWorship-vMix Bridge app data folder are migrated automatically.
 
 ## Packaging (Windows, optional)
 ```powershell
 pip install -e ".[dev,build]"
-pyinstaller --noconfirm --clean --name EWBridge --windowed --collect-all PySide6 --add-data "src/ewbridge/ui/styles;ewbridge/ui/styles" src/ewbridge/__main__.py
+pyinstaller --noconfirm --clean --name SongBridge --windowed --collect-all PySide6 --add-data "src/songbridge/ui/styles;songbridge/ui/styles" src/songbridge/__main__.py
 ```
-The built app will be in `dist/EWBridge/`.
+The built app will be in `dist/SongBridge/`.
 
 ## Known limitations
 - Presentation is generated from sections/line chunking (no manual per-slide break editor yet).

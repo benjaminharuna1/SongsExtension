@@ -1,7 +1,7 @@
 ﻿from __future__ import annotations
 
-from ewbridge.models.song import Song, SongSection
-from ewbridge.models.slide import Slide
+from songbridge.models.song import Song, SongSection
+from songbridge.models.slide import Slide
 
 
 def _split_section_text(text: str, lines_per_slide: int = 4) -> list[str]:

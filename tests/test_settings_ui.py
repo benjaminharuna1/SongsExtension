@@ -11,9 +11,9 @@ os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea
 
-from ewbridge.config.settings import display_config_from_settings, load_settings
-from ewbridge.server.lyrics_server import LyricsServer
-from ewbridge.ui.pages.settings_page import SettingsPage
+from songbridge.config.settings import display_config_from_settings, load_settings
+from songbridge.server.lyrics_server import LyricsServer
+from songbridge.ui.pages.settings_page import SettingsPage
 
 
 @pytest.fixture(scope="module")
@@ -24,7 +24,7 @@ def qapp():
 
 def test_settings_page_save_syncs_to_disk_and_lyrics_server(qapp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     target = tmp_path / "settings.json"
-    monkeypatch.setattr("ewbridge.config.settings.settings_path", lambda: target)
+    monkeypatch.setattr("songbridge.config.settings.settings_path", lambda: target)
     monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None)
 
     page = SettingsPage(server_url="http://127.0.0.1:8765/display")

@@ -15,9 +15,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.services.category_service import CategoryService
-from ewbridge.services.song_service import SongService
-from ewbridge.ui.dialogs.song_editor_dialog import SongEditorDialog
+from songbridge.services.category_service import CategoryService
+from songbridge.services.song_service import SongService
+from songbridge.ui.dialogs.song_editor_dialog import SongEditorDialog
 
 
 class SongLibraryPage(QWidget):

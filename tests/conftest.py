@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ewbridge.db.migrations import migrate
+from songbridge.db.migrations import migrate
 
 
 @pytest.fixture()

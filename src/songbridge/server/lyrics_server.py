@@ -13,7 +13,7 @@ DISPLAY_HTML = r"""<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>EWBridge Lyrics Display</title>
+  <title>SongBridge Lyrics Display</title>
   <style>
     html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; }
     body { background: transparent; }
@@ -252,7 +252,7 @@ class LyricsServer:
 
     def _build(self) -> None:
         app = Flask(__name__)
-        app.config["SECRET_KEY"] = "ewbridge-local"
+        app.config["SECRET_KEY"] = "songbridge-local"
         socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading", logger=False, engineio_logger=False)
 
         @app.get("/")
@@ -302,7 +302,7 @@ class LyricsServer:
                 self.error = str(exc)
                 self._failed.set()
 
-        self._thread = threading.Thread(target=run, name="ewbridge-lyrics-server", daemon=True)
+        self._thread = threading.Thread(target=run, name="songbridge-lyrics-server", daemon=True)
         self._thread.start()
         # give it a moment to fail fast (port in use etc.)
         self._started.wait(timeout=1.0)

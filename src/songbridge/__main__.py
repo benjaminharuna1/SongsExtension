@@ -1,4 +1,4 @@
-from ewbridge.app import main
+from songbridge.app import main
 
 
 if __name__ == "__main__":

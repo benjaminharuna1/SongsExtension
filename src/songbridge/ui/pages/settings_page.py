@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
-from ewbridge.ui.live_preview import LiveDisplayPreview
+from songbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
+from songbridge.ui.live_preview import LiveDisplayPreview
 
 DEMO_PAYLOAD = {
     "title": "Amazing Grace",

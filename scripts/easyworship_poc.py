@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from ewbridge.importers.easyworship.parser import parse_easyworship_folder
+from songbridge.importers.easyworship.parser import parse_easyworship_folder
 
 
 def main() -> int:

@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-SCHEDULE_FORMAT = "ewbridge-schedule"
+SCHEDULE_FORMAT = "songbridge-schedule"
+LEGACY_SCHEDULE_FORMATS = ("ewbridge-schedule",)
 SCHEDULE_VERSION = 1
 
 
@@ -33,7 +34,7 @@ def load_schedule_file(path: Path) -> list[dict[str, Any]]:
         entries = raw
     elif isinstance(raw, dict):
         fmt = raw.get("format")
-        if fmt not in (None, SCHEDULE_FORMAT):
+        if fmt not in (None, SCHEDULE_FORMAT, *LEGACY_SCHEDULE_FORMATS):
             raise ValueError("Unsupported schedule file format.")
         entries = raw.get("songs")
     else:

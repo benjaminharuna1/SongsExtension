@@ -1,6 +1,6 @@
 ﻿from __future__ import annotations
 
-from ewbridge.server.lyrics_server import LyricsServer, render_display_html
+from songbridge.server.lyrics_server import LyricsServer, render_display_html
 
 
 def test_preview_display_html_matches_live_page_without_network():

@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from ewbridge.paths import db_path, settings_path
+from songbridge.paths import db_path, settings_path
 
 
 @dataclass

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ewbridge.services.category_service import CategoryService
+from songbridge.services.category_service import CategoryService
 
 
 def test_category_crud(db_path: Path) -> None:

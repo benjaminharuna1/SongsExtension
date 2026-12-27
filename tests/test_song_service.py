@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from ewbridge.db.connection import connect
-from ewbridge.services.category_service import CategoryService
-from ewbridge.services.song_service import SongService
+from songbridge.db.connection import connect
+from songbridge.services.category_service import CategoryService
+from songbridge.services.song_service import SongService
 
 
 def _sample_song(category_id: int | None = None) -> dict:
@@ -46,6 +46,23 @@ def test_create_get_update_delete_song(db_path: Path) -> None:
 
     songs.delete_song(song_id)
     assert songs.get_song(song_id) is None
+
+
+def test_set_songs_category(db_path: Path) -> None:
+    songs = SongService(db_path)
+    cats = CategoryService(db_path)
+    hymns = cats.create_category("Hymns")
+    first = songs.create_song({"title": "Song A"}, [])
+    second = songs.create_song({"title": "Song B"}, [])
+
+    assert songs.set_songs_category([first, second], hymns) == 2
+    assert songs.get_song(first).category_id == hymns
+    assert songs.get_song(second).category_id == hymns
+    assert {s.id for s in songs.list_songs(category_id=hymns)} == {first, second}
+
+    assert songs.set_songs_category([first], None) == 1
+    assert songs.get_song(first).category_id is None
+    assert {s.id for s in songs.list_songs(category_id=hymns)} == {second}
 
 
 def test_search_songs_by_title_author_and_lyrics(db_path: Path) -> None:

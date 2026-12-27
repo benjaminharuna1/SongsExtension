@@ -16,24 +16,24 @@ os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from ewbridge.config.settings import load_settings
-from ewbridge.db.migrations import migrate
-from ewbridge.paths import app_data_dir, ensure_app_dirs, logs_dir, settings_path
-from ewbridge.ui.main_window import MainWindow
+from songbridge.config.settings import load_settings
+from songbridge.db.migrations import migrate
+from songbridge.paths import app_data_dir, ensure_app_dirs, logs_dir, settings_path
+from songbridge.ui.main_window import MainWindow
 
 _CRASH_LOG_FILE = None
 
 
 def _configure_logging() -> Path:
-    log_path = logs_dir() / "ewbridge.log"
+    log_path = logs_dir() / "songbridge.log"
     root = logging.getLogger()
-    already = any(getattr(h, "_ewbridge_log", False) for h in root.handlers)
+    already = any(getattr(h, "_songbridge_log", False) for h in root.handlers)
     if not already:
         root.setLevel(logging.INFO)
         fmt = logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
         file_handler = RotatingFileHandler(log_path, maxBytes=1_000_000, backupCount=5, encoding="utf-8")
         file_handler.setFormatter(fmt)
-        file_handler._ewbridge_log = True  # type: ignore[attr-defined]
+        file_handler._songbridge_log = True  # type: ignore[attr-defined]
         root.addHandler(file_handler)
         stream_handler = logging.StreamHandler(sys.stderr)
         stream_handler.setFormatter(fmt)
@@ -79,7 +79,7 @@ def _load_stylesheet(app: QApplication) -> None:
 
 
 def _install_exception_hooks() -> None:
-    log = logging.getLogger("ewbridge")
+    log = logging.getLogger("songbridge")
 
     def handler(exc_type, exc_value, exc_tb):  # type: ignore[no-untyped-def]
         if issubclass(exc_type, KeyboardInterrupt):
@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     ensure_app_dirs()
     log_path = _configure_logging()
     log = logging.getLogger(__name__)
-    log.info("Starting EasyWorship-vMix Bridge")
+    log.info("Starting SongBridge")
     log.info("App data dir: %s | settings: %s | log: %s", app_data_dir(), settings_path(), log_path)
     log.info("QTWEBENGINE_CHROMIUM_FLAGS=%s", os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""))
     try:
@@ -116,8 +116,8 @@ def main(argv: list[str] | None = None) -> int:
 
         QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)
         app = QApplication(argv or sys.argv)
-        app.setApplicationName("EasyWorship-vMix Bridge")
-        app.setOrganizationName("EWBridge")
+        app.setApplicationName("SongBridge")
+        app.setOrganizationName("SongBridge")
         _load_stylesheet(app)
         _install_qt_message_handler()
         _install_exception_hooks()

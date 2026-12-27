@@ -9,9 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ewbridge.db.connection import connect
-from ewbridge.db.migrations import rebuild_song_fts
-from ewbridge.importers.easyworship.parser import parse_easyworship_folder
+from songbridge.db.connection import connect
+from songbridge.db.migrations import rebuild_song_fts
+from songbridge.importers.easyworship.parser import parse_easyworship_folder
 
 
 def _utc_now() -> str:

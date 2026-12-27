@@ -3,7 +3,7 @@
 import sqlite3
 from pathlib import Path
 
-from ewbridge.db.connection import db_session
+from songbridge.db.connection import db_session
 
 SCHEMA_VERSION = 2
 

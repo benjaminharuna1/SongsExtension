@@ -19,9 +19,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.models.song import Song, SongSection
-from ewbridge.services.category_service import CategoryService
-from ewbridge.services.lyrics_parser import PLACEHOLDER_LABEL, SECTION_LABELS, parse_quick_lyrics, sections_to_quick_text
+from songbridge.models.song import Song, SongSection
+from songbridge.services.category_service import CategoryService
+from songbridge.services.lyrics_parser import PLACEHOLDER_LABEL, SECTION_LABELS, parse_quick_lyrics, sections_to_quick_text
 
 
 SECTION_TYPES = ["verse", "chorus", "bridge", "pre-chorus", "tag", "outro", "ending", "intro", "custom"]

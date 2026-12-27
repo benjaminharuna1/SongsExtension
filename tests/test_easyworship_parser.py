@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ewbridge.importers.easyworship.parser import parse_easyworship_folder, rtf_to_text, parse_sections_from_text
+from songbridge.importers.easyworship.parser import parse_easyworship_folder, rtf_to_text, parse_sections_from_text
 
 FIXTURE = Path(__file__).parent / "fixtures" / "easyworship" / "ew6"
 

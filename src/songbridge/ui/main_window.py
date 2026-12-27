@@ -17,17 +17,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
-from ewbridge.db.migrations import migrate
-from ewbridge.server.lyrics_server import LyricsServer
-from ewbridge.services.category_service import CategoryService
-from ewbridge.services.song_service import SongService
-from ewbridge.ui.pages.categories_page import CategoriesPage
-from ewbridge.ui.pages.dashboard_page import DashboardPage
-from ewbridge.ui.pages.import_page import ImportPage
-from ewbridge.ui.pages.presentation_page import PresentationPage
-from ewbridge.ui.pages.settings_page import SettingsPage
-from ewbridge.ui.pages.song_library_page import SongLibraryPage
+from songbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
+from songbridge.db.migrations import migrate
+from songbridge.server.lyrics_server import LyricsServer
+from songbridge.services.category_service import CategoryService
+from songbridge.services.song_service import SongService
+from songbridge.ui.pages.categories_page import CategoriesPage
+from songbridge.ui.pages.import_page import ImportPage
+from songbridge.ui.pages.presentation_page import PresentationPage
+from songbridge.ui.pages.settings_page import SettingsPage
+from songbridge.ui.pages.song_library_page import SongLibraryPage
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +50,7 @@ class MainWindow(QMainWindow):
             logger.exception("Could not start local lyrics server")
             QMessageBox.warning(self, "Lyrics server", f"Could not start local lyrics server:\n{exc}")
 
-        self.setWindowTitle("EasyWorship-vMix Bridge")
+        self.setWindowTitle("SongBridge")
         self.setMinimumSize(1100, 700)
 
         central = QWidget()
@@ -67,26 +66,24 @@ class MainWindow(QMainWindow):
         nav_layout.setContentsMargins(14, 18, 14, 18)
         nav_layout.setSpacing(8)
 
-        app_title = QLabel("EasyWorship-vMix\nBridge")
+        app_title = QLabel("SongBridge")
         app_title.setObjectName("AppTitle")
         nav_layout.addWidget(app_title)
         nav_layout.addSpacing(10)
 
         self.stack = QStackedWidget()
 
-        self.dashboard_page = DashboardPage(self.song_service, self.category_service)
         self.library_page = SongLibraryPage(self.song_service, self.category_service)
         self.import_page = ImportPage(db_path)
-        self.categories_page = CategoriesPage(self.category_service)
+        self.categories_page = CategoriesPage(self.category_service, song_service=self.song_service)
         self.presentation_page = PresentationPage(self.song_service, self.category_service, server_url=self.lyrics_server.url, settings=self.settings)
         self.settings_page = SettingsPage(server_url=self.lyrics_server.url)
 
         self.pages = [
-            ("Dashboard", self.dashboard_page),
+            ("Presentation", self.presentation_page),
             ("Song Library", self.library_page),
             ("Import Songs", self.import_page),
             ("Categories", self.categories_page),
-            ("Presentation", self.presentation_page),
             ("Settings", self.settings_page),
         ]
 
@@ -118,15 +115,14 @@ class MainWindow(QMainWindow):
         self.setStatusBar(self.status)
         self.status.showMessage(f"Ready | Server: {self.lyrics_server.url} | DB: {self.db_path}")
 
-        self.dashboard_page.open_library_requested.connect(lambda: self.switch_page(1))
-        self.dashboard_page.open_presentation_requested.connect(lambda: self.switch_page(4))
         self.library_page.song_added_to_schedule.connect(self._add_song_to_schedule)
         self.presentation_page.live_state_changed.connect(self.lyrics_server.publish)
         self.presentation_page.live_cleared.connect(self.lyrics_server.clear)
         self.settings_page.settings_changed.connect(self._apply_live_settings)
         self.settings_page.settings_saved.connect(self._apply_settings)
 
-        self.switch_page(0)
+        presentation_index = next(i for i, (label, _page) in enumerate(self.pages) if label == "Presentation")
+        self.switch_page(presentation_index)
 
     def _add_song_to_schedule(self, song_id: int) -> None:
         song = self.song_service.get_song(song_id)
