@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QStatusBar,
@@ -15,6 +16,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ewbridge.config.settings import load_settings
+from ewbridge.server.lyrics_server import LyricsServer
 from ewbridge.services.category_service import CategoryService
 from ewbridge.services.song_service import SongService
 from ewbridge.ui.pages.categories_page import CategoriesPage
@@ -29,8 +32,14 @@ class MainWindow(QMainWindow):
     def __init__(self, db_path: Path, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.db_path = db_path
+        self.settings = load_settings()
         self.song_service = SongService(db_path)
         self.category_service = CategoryService(db_path)
+        self.lyrics_server = LyricsServer(host=self.settings.server_host, port=self.settings.server_port)
+        try:
+            self.lyrics_server.start()
+        except Exception as exc:
+            QMessageBox.warning(self, "Lyrics server", f"Could not start local lyrics server:\n{exc}")
 
         self.setWindowTitle("EasyWorship–vMix Bridge")
         self.resize(1360, 860)
@@ -60,8 +69,11 @@ class MainWindow(QMainWindow):
         self.library_page = SongLibraryPage(self.song_service, self.category_service)
         self.import_page = ImportPage(db_path)
         self.categories_page = CategoriesPage(self.category_service)
-        self.presentation_page = PresentationPage(self.song_service, self.category_service)
-        self.settings_page = PlaceholderPage("Settings", "Settings UI will be expanded in later phases. Database is configured and ready.")
+        self.presentation_page = PresentationPage(self.song_service, self.category_service, server_url=self.lyrics_server.url)
+        self.settings_page = PlaceholderPage(
+            "Settings",
+            f"Local lyrics server: {self.lyrics_server.url}\n\nUse this URL as a vMix Browser Input source. Settings UI (port/host/theme) will be expanded in a later phase.",
+        )
 
         self.pages = [
             ("Dashboard", self.dashboard_page),
@@ -83,6 +95,11 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append(btn)
 
         nav_layout.addStretch(1)
+        self.server_label = QLabel(f"Server: {self.lyrics_server.url}")
+        self.server_label.setObjectName("Muted")
+        self.server_label.setWordWrap(True)
+        self.server_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        nav_layout.addWidget(self.server_label)
         db_label = QLabel(f"DB: {self.db_path.name}")
         db_label.setObjectName("Muted")
         db_label.setWordWrap(True)
@@ -93,10 +110,12 @@ class MainWindow(QMainWindow):
 
         self.status = QStatusBar()
         self.setStatusBar(self.status)
-        self.status.showMessage(f"Ready | DB: {self.db_path}")
+        self.status.showMessage(f"Ready | Server: {self.lyrics_server.url} | DB: {self.db_path}")
 
         self.dashboard_page.open_library_requested.connect(lambda: self.switch_page(1))
         self.dashboard_page.open_presentation_requested.connect(lambda: self.switch_page(4))
+        self.presentation_page.live_state_changed.connect(self.lyrics_server.publish)
+        self.presentation_page.live_cleared.connect(self.lyrics_server.clear)
 
         self.switch_page(0)
 
@@ -112,4 +131,4 @@ class MainWindow(QMainWindow):
         if callable(refresh):
             refresh()
         name = self.pages[index][0]
-        self.status.showMessage(f"{name} | DB: {self.db_path}")
+        self.status.showMessage(f"{name} | Server: {self.lyrics_server.url} | DB: {self.db_path}")

@@ -5,12 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ewbridge"
 version = "0.1.0"
-description = "EasyWorship–vMix Bridge: offline song management and vMix lyrics presentation"
+description = "EasyWorship-vMix Bridge: offline song management and vMix lyrics presentation"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "PySide6>=6.10.3,<6.11",
   "platformdirs>=4.16,<5",
+  "Flask>=3.1,<4",
+  "Flask-SocketIO>=5.5,<6",
+  "python-socketio>=5.20,<6",
+  "simple-websocket>=1.1,<2",
 ]
 
 [project.optional-dependencies]

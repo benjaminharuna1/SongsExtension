@@ -24,10 +24,14 @@ from ewbridge.services.song_service import SongService
 
 
 class PresentationPage(QWidget):
-    def __init__(self, song_service: SongService, category_service: CategoryService, parent: QWidget | None = None) -> None:
+    live_state_changed = Signal(dict)
+    live_cleared = Signal()
+
+    def __init__(self, song_service: SongService, category_service: CategoryService, server_url: str = "", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.song_service = song_service
         self.category_service = category_service
+        self._server_url = server_url
         self._current_song_id: int | None = None
         self._slides: list[Slide] = []
 
@@ -38,16 +42,16 @@ class PresentationPage(QWidget):
         title = QLabel("Presentation")
         title.setObjectName("PageTitle")
         root.addWidget(title)
-        subtitle = QLabel("Select a song, preview its slides, and control the live slide. (vMix/browser output comes next phase.)")
-        subtitle.setObjectName("Muted")
-        subtitle.setWordWrap(True)
-        root.addWidget(subtitle)
+        self.subtitle = QLabel("Select a song, preview slides, and control live output. vMix Browser source URL: " + (server_url or "(server not started)"))
+        self.subtitle.setObjectName("Muted")
+        self.subtitle.setWordWrap(True)
+        self.subtitle.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        root.addWidget(self.subtitle)
 
         splitter = QSplitter()
         splitter.setOrientation(Qt.Orientation.Horizontal)
         root.addWidget(splitter, 1)
 
-        # Left: song picker
         left = QWidget()
         left_l = QVBoxLayout(left)
         left_l.setContentsMargins(0, 0, 0, 0)
@@ -62,7 +66,6 @@ class PresentationPage(QWidget):
         left_l.addWidget(self.song_list, 1)
         splitter.addWidget(left)
 
-        # Middle: slide list
         mid = QWidget()
         mid_l = QVBoxLayout(mid)
         mid_l.setContentsMargins(0, 0, 0, 0)
@@ -73,7 +76,6 @@ class PresentationPage(QWidget):
         mid_l.addWidget(self.slide_list, 1)
         splitter.addWidget(mid)
 
-        # Right: preview + controls
         right = QWidget()
         right_l = QVBoxLayout(right)
         right_l.setContentsMargins(0, 0, 0, 0)
@@ -113,8 +115,11 @@ class PresentationPage(QWidget):
         splitter.addWidget(right)
 
         splitter.setSizes([320, 320, 640])
-
         self.refresh_songs()
+
+    def set_server_url(self, url: str) -> None:
+        self._server_url = url
+        self.subtitle.setText("Select a song, preview slides, and control live output. vMix Browser source URL: " + (url or "(server not started)"))
 
     def refresh(self) -> None:
         self.refresh_songs()
@@ -173,11 +178,16 @@ class PresentationPage(QWidget):
         else:
             self.preview.setText("")
 
+    def _emit_current(self) -> None:
+        payload = self.current_payload()
+        self.live_state_changed.emit(payload)
+
     def _on_slide_changed(self, row: int) -> None:
         if row < 0 or row >= len(self._slides):
             return
         sl = self._slides[row]
         self.preview.setText(sl.text)
+        self._emit_current()
 
     def next_slide(self) -> None:
         if not self._slides:
@@ -196,6 +206,7 @@ class PresentationPage(QWidget):
     def clear_live(self) -> None:
         self.preview.setText("")
         self.current_meta.setText((self.current_meta.text().split(" | ")[0]) + " | (cleared)")
+        self.live_cleared.emit()
 
     def current_payload(self) -> dict:
         row = self.slide_list.currentRow()

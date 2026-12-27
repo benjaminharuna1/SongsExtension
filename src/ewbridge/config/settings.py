@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
@@ -14,6 +14,8 @@ class AppSettings:
     window_width: int = 1280
     window_height: int = 800
     theme: str = "dark"
+    server_host: str = "127.0.0.1"
+    server_port: int = 8765
 
     def resolved_db_path(self) -> Path:
         value = (self.db_path or "").strip()
@@ -33,12 +35,19 @@ def load_settings(path: Path | None = None) -> AppSettings:
     try:
         raw: dict[str, Any] = json.loads(target.read_text(encoding="utf-8"))
     except Exception:
-        # Corrupt settings should not block startup; fall back safely.
         return defaults
     data = asdict(defaults)
     for key in data:
         if key in raw and raw[key] is not None:
             data[key] = raw[key]
+    # basic validation
+    try:
+        data["server_port"] = int(data.get("server_port", defaults.server_port))
+    except Exception:
+        data["server_port"] = defaults.server_port
+    if not (1 <= int(data["server_port"]) <= 65535):
+        data["server_port"] = defaults.server_port
+    data["server_host"] = str(data.get("server_host") or defaults.server_host)
     return AppSettings(**data)
 
 
