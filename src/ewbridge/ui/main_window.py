@@ -20,6 +20,7 @@ from ewbridge.services.song_service import SongService
 from ewbridge.ui.pages.categories_page import CategoriesPage
 from ewbridge.ui.pages.dashboard_page import DashboardPage
 from ewbridge.ui.pages.import_page import ImportPage
+from ewbridge.ui.pages.presentation_page import PresentationPage
 from ewbridge.ui.pages.placeholder_page import PlaceholderPage
 from ewbridge.ui.pages.song_library_page import SongLibraryPage
 
@@ -59,7 +60,7 @@ class MainWindow(QMainWindow):
         self.library_page = SongLibraryPage(self.song_service, self.category_service)
         self.import_page = ImportPage(db_path)
         self.categories_page = CategoriesPage(self.category_service)
-        self.presentation_page = PlaceholderPage("Presentation", "Presentation and vMix output will be implemented in Phases 4-5.")
+        self.presentation_page = PresentationPage(self.song_service, self.category_service)
         self.settings_page = PlaceholderPage("Settings", "Settings UI will be expanded in later phases. Database is configured and ready.")
 
         self.pages = [
