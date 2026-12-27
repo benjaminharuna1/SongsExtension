@@ -1,7 +1,29 @@
 ﻿from __future__ import annotations
 
+import re
+
 from songbridge.models.song import Song, SongSection
 from songbridge.models.slide import Slide
+
+_PLACEHOLDER_LABELS = {
+    "",
+    "[section label]",
+    "[add section label]",
+    "[label]",
+    "[untitled section]",
+}
+_AUTO_SECTION_LABEL_RE = re.compile(r"^section(\s+\d+)?$", re.IGNORECASE)
+
+
+def section_display_label(label: str, content: str = "") -> str:
+    clean = (label or "").strip()
+    is_placeholder = clean.lower() in _PLACEHOLDER_LABELS or bool(_AUTO_SECTION_LABEL_RE.match(clean))
+    if not is_placeholder:
+        return clean
+    for line in (content or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if line.strip():
+            return line.strip()
+    return ""
 
 
 def _split_section_text(text: str, lines_per_slide: int = 4) -> list[str]:
@@ -36,12 +58,13 @@ def build_slides_for_song(song: Song, lines_per_slide: int = 4) -> list[Slide]:
     idx = 0
     for sec in song.sections:
         chunks = _split_section_text(sec.content, lines_per_slide=lines_per_slide)
+        label = section_display_label(sec.section_label, sec.content) or "Section"
         for chunk in chunks:
             slides.append(
                 Slide(
                     index=idx,
                     song_id=song.id,
-                    section_label=sec.section_label or "Section",
+                    section_label=label,
                     section_type=sec.section_type or "custom",
                     text=chunk,
                 )

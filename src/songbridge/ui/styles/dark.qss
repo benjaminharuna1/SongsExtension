@@ -8,19 +8,22 @@ QWidget {
 QMainWindow, QDialog {
     background-color: #1a1b20;
 }
-#NavPanel {
+#TopBar {
     background-color: #15161a;
-    border-right: 1px solid #2d2f36;
+    border-bottom: 1px solid #2d2f36;
+}
+#TopBar QLabel {
+    background: transparent;
 }
 #AppTitle {
     font-size: 15pt;
     font-weight: 600;
     color: #f2f2f3;
-    padding: 8px 4px;
+    padding: 0px 4px;
 }
 #NavButton {
-    text-align: left;
-    padding: 10px 14px;
+    text-align: center;
+    padding: 8px 12px;
     border: none;
     border-radius: 8px;
     background: transparent;

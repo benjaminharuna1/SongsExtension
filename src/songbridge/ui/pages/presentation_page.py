@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -25,7 +26,7 @@ from songbridge.models.slide import Slide
 from songbridge.services.category_service import CategoryService
 from songbridge.services.schedule_file import load_schedule_file as read_schedule_file
 from songbridge.services.schedule_file import save_schedule_file as write_schedule_file
-from songbridge.services.slide_service import build_slides_for_song
+from songbridge.services.slide_service import build_slides_for_song, section_display_label
 from songbridge.services.song_service import SongService
 from songbridge.ui.dialogs.add_songs_dialog import AddSongsToScheduleDialog
 from songbridge.ui.live_preview import LiveDisplayPreview
@@ -76,19 +77,19 @@ class PresentationPage(QWidget):
         header.addWidget(self.save_btn, 0, Qt.AlignmentFlag.AlignTop)
         root.addLayout(header)
 
-        schedule_panel = QWidget()
-        schedule_l = QVBoxLayout(schedule_panel)
-        schedule_l.setContentsMargins(0, 0, 0, 0)
-        schedule_l.setSpacing(6)
+        splitter = QSplitter()
+        splitter.setOrientation(Qt.Orientation.Horizontal)
+        root.addWidget(splitter, 1)
 
+        left = QWidget()
+        left_l = QVBoxLayout(left)
+        left_l.setContentsMargins(0, 0, 0, 0)
+        left_l.setSpacing(8)
         schedule_header_row = QHBoxLayout()
         schedule_header_row.setSpacing(6)
         self.schedule_header = QLabel("Schedule (0)")
         schedule_header_row.addWidget(self.schedule_header)
-        self.schedule_hint = QLabel("Click Add Songs to search and add songs, or use Song Library → Add to Schedule.")
-        self.schedule_hint.setObjectName("Muted")
-        self.schedule_hint.setWordWrap(True)
-        schedule_header_row.addWidget(self.schedule_hint, 1)
+        schedule_header_row.addStretch(1)
         self.remove_btn = QPushButton("Remove")
         self.remove_btn.setProperty("secondary", True)
         self.remove_btn.clicked.connect(self.remove_selected_schedule_song)
@@ -101,29 +102,37 @@ class PresentationPage(QWidget):
         schedule_header_row.addWidget(self.remove_btn)
         schedule_header_row.addWidget(self.up_btn)
         schedule_header_row.addWidget(self.down_btn)
-        schedule_l.addLayout(schedule_header_row)
+        left_l.addLayout(schedule_header_row)
 
         self.schedule_list = QListWidget()
-        self.schedule_list.setFlow(QListView.Flow.LeftToRight)
-        self.schedule_list.setWrapping(False)
-        self.schedule_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.schedule_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.schedule_list.setFixedHeight(74)
-        self.schedule_list.setSpacing(4)
         self.schedule_list.currentRowChanged.connect(self._on_schedule_row_changed)
-        schedule_l.addWidget(self.schedule_list)
-        root.addWidget(schedule_panel)
+        left_l.addWidget(self.schedule_list, 1)
 
-        splitter = QSplitter()
-        splitter.setOrientation(Qt.Orientation.Horizontal)
-        root.addWidget(splitter, 1)
+        self.schedule_hint = QLabel("Click Add Songs to search and add songs, or use Song Library → Add to Schedule.")
+        self.schedule_hint.setObjectName("Muted")
+        self.schedule_hint.setWordWrap(True)
+        left_l.addWidget(self.schedule_hint)
+        splitter.addWidget(left)
 
         mid = QWidget()
         mid_l = QVBoxLayout(mid)
         mid_l.setContentsMargins(0, 0, 0, 0)
         mid_l.setSpacing(8)
-        mid_l.addWidget(QLabel("Slides"))
+        slide_header = QHBoxLayout()
+        slide_header.setSpacing(6)
+        slide_header.addWidget(QLabel("Slides"))
+        slide_header.addStretch(1)
+        slide_header.addWidget(QLabel("Show:"))
+        self.slide_view_combo = QComboBox()
+        self.slide_view_combo.setToolTip("Choose whether slide rows show full lyrics or section labels only.")
+        self.slide_view_combo.addItem("Full lyrics", "lyrics")
+        self.slide_view_combo.addItem("Labels only", "labels")
+        self.slide_view_combo.currentIndexChanged.connect(self._apply_slide_view_text)
+        slide_header.addWidget(self.slide_view_combo)
+        mid_l.addLayout(slide_header)
         self.slide_list = QListWidget()
+        self.slide_list.setWordWrap(True)
+        self.slide_list.setResizeMode(QListView.ResizeMode.Adjust)
         self.slide_list.currentRowChanged.connect(self._on_slide_changed)
         mid_l.addWidget(self.slide_list, 1)
         splitter.addWidget(mid)
@@ -172,7 +181,7 @@ class PresentationPage(QWidget):
         right_l.addWidget(preview_card, 1)
         splitter.addWidget(right)
 
-        splitter.setSizes([320, 640])
+        splitter.setSizes([320, 320, 640])
         self._refresh_schedule_list()
 
     @staticmethod
@@ -341,6 +350,35 @@ class PresentationPage(QWidget):
             return QColor("#8CEBFF")
         return QColor("#D8DEE9")
 
+    def _slide_label(self, sl: Slide) -> str:
+        return section_display_label(sl.section_label, sl.text) or "Section"
+
+    def _slide_view_mode(self) -> str:
+        value = self.slide_view_combo.currentData()
+        return str(value) if value in {"lyrics", "labels"} else "lyrics"
+
+    def set_slide_view_mode(self, mode: str) -> None:
+        if mode not in {"lyrics", "labels"}:
+            return
+        index = self.slide_view_combo.findData(mode)
+        if index >= 0:
+            self.slide_view_combo.setCurrentIndex(index)
+
+    def _slide_item_text(self, sl: Slide, mode: str) -> str:
+        number = sl.index + 1
+        if mode == "labels":
+            return f"{number}. {self._slide_label(sl)}"
+        text = (sl.text or "").strip()
+        return f"{number}. {text}" if text else f"{number}. (empty)"
+
+    def _apply_slide_view_text(self, *_args) -> None:
+        mode = self._slide_view_mode()
+        for row in range(self.slide_list.count()):
+            if row < len(self._slides):
+                item = self.slide_list.item(row)
+                if item is not None:
+                    item.setText(self._slide_item_text(self._slides[row], mode))
+
     def _rebuild_slides(self, *_args) -> None:
         if not self._current_song_id:
             self._slides = []
@@ -358,11 +396,12 @@ class PresentationPage(QWidget):
             self._refresh_preview(self._empty_payload())
             return
         self._slides = build_slides_for_song(song, lines_per_slide=self.lines_spin.value())
+        mode = self._slide_view_mode()
         self.slide_list.blockSignals(True)
         self.slide_list.clear()
         for sl in self._slides:
-            label = (sl.section_label or "").strip() or "[Section label]"
-            item = QListWidgetItem(f"{sl.index + 1}. {label}")
+            label = self._slide_label(sl)
+            item = QListWidgetItem(self._slide_item_text(sl, mode))
             item.setData(Qt.ItemDataRole.UserRole, sl.index)
             item.setForeground(self._section_color(label))
             font = item.font()
@@ -388,7 +427,7 @@ class PresentationPage(QWidget):
         if row < 0 or row >= len(self._slides):
             return
         sl = self._slides[row]
-        label = (sl.section_label or "").strip() or "[Section label]"
+        label = self._slide_label(sl)
         color = self._section_color(label).name()
         if hasattr(self, "section_label_preview"):
             self.section_label_preview.setText(label)
@@ -427,7 +466,7 @@ class PresentationPage(QWidget):
         return {
             "title": song.title if song else "",
             "author": song.author if song else "",
-            "section": sl.section_label,
+            "section": self._slide_label(sl),
             "section_type": sl.section_type,
             "text": sl.text,
             "index": sl.index,

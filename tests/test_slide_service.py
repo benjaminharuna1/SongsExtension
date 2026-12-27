@@ -40,3 +40,29 @@ def test_build_slides_blank_line_splits_block():
     assert len(slides) == 2
     assert slides[0].text == "A1\nA2"
     assert slides[1].text == "B1\nB2"
+
+
+def test_section_without_label_uses_first_line_as_label():
+    song = Song(
+        id=1,
+        title="Test",
+        sections=[
+            SongSection(section_type="custom", section_label="", content="First unlabeled line\nSecond line"),
+            SongSection(section_type="custom", section_label="[Section label]", content="\nAnother first line\nMore"),
+        ],
+    )
+    slides = build_slides_for_song(song, lines_per_slide=4)
+    assert slides[0].section_label == "First unlabeled line"
+    assert slides[0].text == "First unlabeled line\nSecond line"
+    assert slides[1].section_label == "Another first line"
+
+    chunked = build_slides_for_song(
+        Song(
+            id=2,
+            title="Chunked",
+            sections=[SongSection(section_type="custom", section_label="", content="One\nTwo\nThree")],
+        ),
+        lines_per_slide=1,
+    )
+    assert [slide.section_label for slide in chunked] == ["One", "One", "One"]
+    assert [slide.text for slide in chunked] == ["One", "Two", "Three"]

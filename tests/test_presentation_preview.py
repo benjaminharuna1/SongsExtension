@@ -173,6 +173,44 @@ def test_open_add_songs_dialog_adds_selected_songs(qapp, db_path: Path, monkeypa
     assert page.preview.state()["title"] == "First Song"
 
 
+def test_slide_list_view_mode_and_unlabeled_fallback(qapp, db_path: Path):
+    songs = SongService(db_path)
+    cats = CategoryService(db_path)
+    song_id = songs.create_song(
+        {
+            "title": "Slides Song",
+            "author": "Test Author",
+            "copyright": "",
+            "ccli_number": "",
+            "category_id": None,
+            "tags": "",
+            "notes": "",
+            "source_type": "manual",
+        },
+        [
+            {"section_type": "verse", "section_label": "Verse 1", "content": "Labeled line one\nLabeled line two"},
+            {"section_type": "custom", "section_label": "", "content": "Unlabeled first line\nUnlabeled second line"},
+        ],
+    )
+    page = PresentationPage(songs, cats, settings=AppSettings())
+    page.add_song_to_schedule(song_id)
+    assert page.slide_list.count() == 2
+    assert page.slide_list.item(0).text() == "1. Labeled line one\nLabeled line two"
+    assert page.slide_list.item(1).text() == "2. Unlabeled first line\nUnlabeled second line"
+
+    page.set_slide_view_mode("labels")
+    assert page.slide_list.item(0).text() == "1. Verse 1"
+    assert page.slide_list.item(1).text() == "2. Unlabeled first line"
+
+    page.slide_list.setCurrentRow(1)
+    assert page.current_payload()["section"] == "Unlabeled first line"
+    assert page.preview.state()["section"] == "Unlabeled first line"
+
+    page.set_slide_view_mode("lyrics")
+    assert page.slide_list.item(0).text() == "1. Labeled line one\nLabeled line two"
+    assert page.slide_list.item(1).text() == "2. Unlabeled first line\nUnlabeled second line"
+
+
 def test_preview_canvas_keeps_target_aspect_ratio_when_resized(qapp):
     preview = LiveDisplayPreview()
     preview.resize(600, 300)
