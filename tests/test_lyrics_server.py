@@ -1,6 +1,31 @@
 ﻿from __future__ import annotations
 
-from ewbridge.server.lyrics_server import LyricsServer
+from ewbridge.server.lyrics_server import LyricsServer, render_display_html
+
+
+def test_preview_display_html_matches_live_page_without_network():
+    state = {
+        "title": "Song",
+        "author": "",
+        "section": "Verse 1",
+        "section_type": "verse",
+        "text": "Line 1",
+        "index": 0,
+        "total": 1,
+        "config": {"show_title": True, "show_section_label": True, "target_width_px": 1280, "target_height_px": 720},
+    }
+    live_html = render_display_html(state, preview=False)
+    preview_html = render_display_html(state, preview=True)
+    assert "socket.io.min.js" in live_html
+    assert "setInterval(poll" in live_html
+    assert "repeating-conic-gradient" not in live_html
+    assert "socket.io.min.js" not in preview_html
+    assert "setInterval(poll" not in preview_html
+    assert "repeating-conic-gradient" in preview_html
+    # Same render/applyConfig code drives both modes.
+    for marker in ("function render(payload)", "function applyConfig(cfg)", "function fitStage()", '"title": "Song"'):
+        assert marker in live_html
+        assert marker in preview_html
 
 
 def test_display_html_applies_margins_and_visibility_toggles():

@@ -7,9 +7,9 @@ Offline-first Windows desktop app for managing worship songs and presenting lyri
 - Local SQLite database (stdlib `sqlite3`) with versioned migrations (`PRAGMA user_version`)
 - Song management: create/edit/delete/search, categories, tags/notes, structured lyric sections, duplicate, recently used
 - EasyWorship import (read-only): detects local EasyWorship installs/databases, lets you pick a version/source, previews songs, imports selected/all into local DB (duplicate handling + import history)
-- Presentation: generates slides from song sections, previous/next/black-clear, lines-per-slide control
+- Presentation: generates slides from song sections, previous/next/black-clear, lines-per-slide control, and a live output preview rendered from the same display page as the vMix output
 - Local lyrics server for vMix Browser Input (`/display`, `/health`) with live updates
-- Settings: server host/port + copy URL, show/hide title & section label, target display resolution, customizable safe margins (percent of target resolution), font sizes, colors, alignment, font family, transparent background
+- Settings: server host/port + copy URL, show/hide title & section label, target display resolution, customizable safe margins (percent of target resolution), font sizes, colors, alignment, font family, transparent background, and a live output preview with demo text
 
 ## Requirements
 - Windows

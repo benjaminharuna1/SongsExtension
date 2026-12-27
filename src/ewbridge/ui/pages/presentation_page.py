@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -18,21 +19,24 @@ from PySide6.QtWidgets import (
     QLineEdit,
 )
 
+from ewbridge.config.settings import AppSettings, display_config_from_settings
 from ewbridge.models.slide import Slide
 from ewbridge.services.category_service import CategoryService
 from ewbridge.services.slide_service import build_slides_for_song
 from ewbridge.services.song_service import SongService
+from ewbridge.ui.live_preview import LiveDisplayPreview
 
 
 class PresentationPage(QWidget):
     live_state_changed = Signal(dict)
     live_cleared = Signal()
 
-    def __init__(self, song_service: SongService, category_service: CategoryService, server_url: str = "", parent: QWidget | None = None) -> None:
+    def __init__(self, song_service: SongService, category_service: CategoryService, server_url: str = "", parent: QWidget | None = None, settings: AppSettings | None = None) -> None:
         super().__init__(parent)
         self.song_service = song_service
         self.category_service = category_service
         self._server_url = server_url
+        self._settings = settings or AppSettings()
         self._current_song_id: int | None = None
         self._slides: list[Slide] = []
 
@@ -107,12 +111,18 @@ class PresentationPage(QWidget):
         self.current_meta.setObjectName("Muted")
         right_l.addWidget(self.current_meta)
 
-        self.preview = QLabel("")
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        self.preview.setWordWrap(True)
-        self.preview.setStyleSheet("font-size: 24px; padding: 18px; background: #111318; border: 1px solid #33363f; border-radius: 10px;")
+        preview_caption = QLabel("Live output preview")
+        preview_caption.setObjectName("Muted")
+        right_l.addWidget(preview_caption)
+
+        preview_card = QFrame()
+        preview_card.setObjectName("Card")
+        preview_layout = QVBoxLayout(preview_card)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
+        self.preview = LiveDisplayPreview()
         self.preview.setMinimumHeight(320)
-        right_l.addWidget(self.preview, 1)
+        preview_layout.addWidget(self.preview)
+        right_l.addWidget(preview_card, 1)
         splitter.addWidget(right)
 
         splitter.setSizes([320, 320, 640])
@@ -146,7 +156,7 @@ class PresentationPage(QWidget):
             self._current_song_id = None
             self._slides = []
             self.slide_list.clear()
-            self.preview.setText("")
+            self._refresh_preview(self._empty_payload())
             self.current_meta.setText("No songs found")
 
     def _on_song_selected(self, current: QListWidgetItem | None, _prev: QListWidgetItem | None = None) -> None:
@@ -211,10 +221,11 @@ class PresentationPage(QWidget):
         else:
             if hasattr(self, "section_label_preview"):
                 self.section_label_preview.setText("")
-            self.preview.setText("")
+            self._refresh_preview(self._empty_payload())
 
     def _emit_current(self) -> None:
         payload = self.current_payload()
+        self._refresh_preview(payload)
         self.live_state_changed.emit(payload)
 
     def _on_slide_changed(self, row: int) -> None:
@@ -226,7 +237,6 @@ class PresentationPage(QWidget):
         if hasattr(self, "section_label_preview"):
             self.section_label_preview.setText(label)
             self.section_label_preview.setStyleSheet(f"font-size: 18px; font-weight: 700; padding: 4px 2px; color: {color};")
-        self.preview.setText(sl.text)
         self.current_meta.setText(f"{self._song_title_for_current()} - Slide {sl.index + 1}/{len(self._slides)} | {label}")
         self._emit_current()
 
@@ -245,7 +255,9 @@ class PresentationPage(QWidget):
             self.slide_list.setCurrentRow(row - 1)
 
     def clear_live(self) -> None:
-        self.preview.setText("")
+        cleared = self.current_payload()
+        cleared.update({"section": "", "text": "", "index": -1})
+        self._refresh_preview(cleared)
         self.current_meta.setText((self.current_meta.text().split(" | ")[0]) + " | (cleared)")
         self.live_cleared.emit()
 
@@ -264,3 +276,18 @@ class PresentationPage(QWidget):
             "index": sl.index,
             "total": len(self._slides),
         }
+
+    def set_display_settings(self, settings: AppSettings) -> None:
+        self._settings = settings
+        self._refresh_preview()
+
+    def _empty_payload(self) -> dict:
+        return {"title": "", "author": "", "section": "", "section_type": "", "text": "", "index": -1, "total": len(self._slides)}
+
+    def _refresh_preview(self, payload: dict | None = None) -> None:
+        state = dict(self.current_payload() if payload is None else payload)
+        state.setdefault("title", "")
+        state.setdefault("section", "")
+        state.setdefault("text", "")
+        state["config"] = display_config_from_settings(self._settings)
+        self.preview.set_state(state)

@@ -24,6 +24,12 @@ DISPLAY_HTML = r"""<!doctype html>
     .section { margin-bottom:0; text-shadow:0 2px 6px rgba(0,0,0,0.85); }
     .text { white-space:pre-wrap; font-weight:700; text-shadow:0 3px 14px rgba(0,0,0,0.95); line-height:1.25; }
   </style>
+  {% if preview_mode %}
+  <style>
+    html { background: repeating-conic-gradient(#2a2c33 0% 25%, #202227 0% 50%) 50% / 24px 24px; }
+    #stage { outline: 1px dashed #454954; }
+  </style>
+  {% endif %}
 </head>
 <body>
   <div class="stage" id="stage">
@@ -35,7 +41,9 @@ DISPLAY_HTML = r"""<!doctype html>
       </div>
     </div>
   </div>
+  {% if not preview_mode %}
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
+  {% endif %}
   <script>
     const titleEl = document.getElementById('title');
     const sectionEl = document.getElementById('section');
@@ -114,6 +122,7 @@ DISPLAY_HTML = r"""<!doctype html>
     const initial = {{ initial_state | tojson }};
     render(initial);
     window.addEventListener('resize', fitStage);
+    {% if not preview_mode %}
 
     let socketOk = false;
     try {
@@ -137,10 +146,19 @@ DISPLAY_HTML = r"""<!doctype html>
       } catch (e) { }
     }
     setInterval(poll, 500);
+    {% endif %}
   </script>
 </body>
 </html>
 """
+
+
+_TEMPLATE_APP = Flask(__name__)
+_DISPLAY_TEMPLATE = _TEMPLATE_APP.jinja_env.from_string(DISPLAY_HTML)
+
+
+def render_display_html(state: dict[str, Any], preview: bool = False) -> str:
+    return _DISPLAY_TEMPLATE.render(initial_state=state, preview_mode=preview)
 
 
 def _default_config() -> dict[str, Any]:
@@ -189,11 +207,11 @@ class LyricsServer:
 
         @app.get("/")
         def index():
-            return render_template_string(DISPLAY_HTML, initial_state=self._state)
+            return render_display_html(self._state)
 
         @app.get("/display")
         def display():
-            return render_template_string(DISPLAY_HTML, initial_state=self._state)
+            return render_display_html(self._state)
 
         @app.get("/health")
         def health():

@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-gpu-compositing --no-sandbox")
+os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea
 
@@ -61,6 +63,22 @@ def test_settings_page_save_syncs_to_disk_and_lyrics_server(qapp, tmp_path: Path
     assert scroll.widgetResizable() is True
     assert page.host_edit.minimumWidth() >= 280
     assert page.margin_left.minimumWidth() >= 100
+
+    preview_state = page.preview.state()
+    preview_config = preview_state["config"]
+    assert preview_state["title"] == "Amazing Grace"
+    assert preview_state["text"].startswith("Amazing grace")
+    assert preview_config["target_width_px"] == 1280
+    assert preview_config["target_height_px"] == 720
+    assert preview_config["show_title"] is False
+    assert preview_config["show_section_label"] is True
+    assert preview_config["safe_margin_left_pct"] == 10
+
+    # Edits update the preview live, before saving.
+    page.show_title_check.setChecked(True)
+    page.margin_top.setValue(12)
+    assert page.preview.state()["config"]["show_title"] is True
+    assert page.preview.state()["config"]["safe_margin_top_pct"] == 12
 
     server = LyricsServer()
     server.set_config(display_config_from_settings(saved))

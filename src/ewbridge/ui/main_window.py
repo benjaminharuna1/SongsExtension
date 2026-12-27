@@ -1,5 +1,6 @@
 ﻿from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -28,6 +29,8 @@ from ewbridge.ui.pages.presentation_page import PresentationPage
 from ewbridge.ui.pages.settings_page import SettingsPage
 from ewbridge.ui.pages.song_library_page import SongLibraryPage
 
+logger = logging.getLogger(__name__)
+
 
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path, parent: QWidget | None = None) -> None:
@@ -36,13 +39,16 @@ class MainWindow(QMainWindow):
         # Ensure the DB schema exists before pages query it (normally done by app.main).
         migrate(self.db_path)
         self.settings = load_settings()
+        logger.info("Loaded settings (server %s:%s)", self.settings.server_host, self.settings.server_port)
         self.song_service = SongService(db_path)
         self.category_service = CategoryService(db_path)
         self.lyrics_server = LyricsServer(host=self.settings.server_host, port=self.settings.server_port)
         self.lyrics_server.set_config(display_config_from_settings(self.settings))
         try:
             self.lyrics_server.start()
+            logger.info("Lyrics server started at %s", self.lyrics_server.url)
         except Exception as exc:
+            logger.exception("Could not start local lyrics server")
             QMessageBox.warning(self, "Lyrics server", f"Could not start local lyrics server:\n{exc}")
 
         self.setWindowTitle("EasyWorship-vMix Bridge")
@@ -72,7 +78,7 @@ class MainWindow(QMainWindow):
         self.library_page = SongLibraryPage(self.song_service, self.category_service)
         self.import_page = ImportPage(db_path)
         self.categories_page = CategoriesPage(self.category_service)
-        self.presentation_page = PresentationPage(self.song_service, self.category_service, server_url=self.lyrics_server.url)
+        self.presentation_page = PresentationPage(self.song_service, self.category_service, server_url=self.lyrics_server.url, settings=self.settings)
         self.settings_page = SettingsPage(server_url=self.lyrics_server.url)
 
         self.pages = [
@@ -123,11 +129,17 @@ class MainWindow(QMainWindow):
     def _apply_settings(self, settings: AppSettings) -> None:
         self.settings = settings
         self.lyrics_server.set_config(display_config_from_settings(settings))
+        self.presentation_page.set_display_settings(settings)
         # push current slide so display updates immediately
         try:
             self.lyrics_server.publish(self.presentation_page.current_payload())
         except Exception:
-            pass
+            logger.exception("Failed to publish current slide after settings change")
+        logger.info("Applied display settings: target=%sx%s margins=(%s,%s,%s,%s) title=%s label=%s",
+                    settings.target_width_px, settings.target_height_px,
+                    settings.safe_margin_top_pct, settings.safe_margin_right_pct,
+                    settings.safe_margin_bottom_pct, settings.safe_margin_left_pct,
+                    settings.show_title, settings.show_section_label)
 
         # Host/port changes require restart because the server is already running.
         current_url = self.lyrics_server.url

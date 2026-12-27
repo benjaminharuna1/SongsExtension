@@ -19,7 +19,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ewbridge.config.settings import AppSettings, load_settings, save_settings
+from ewbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
+from ewbridge.ui.live_preview import LiveDisplayPreview
+
+DEMO_PAYLOAD = {
+    "title": "Amazing Grace",
+    "author": "John Newton",
+    "section": "Verse 1",
+    "section_type": "verse",
+    "text": "Amazing grace, how sweet the sound\nThat saved a wretch like me\nI once was lost, but now am found",
+    "index": 0,
+    "total": 1,
+}
 
 
 class SettingsPage(QWidget):
@@ -42,6 +53,14 @@ class SettingsPage(QWidget):
         subtitle.setObjectName("Muted")
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
+
+        preview_label = QLabel("Live output preview (demo text)")
+        preview_label.setObjectName("Muted")
+        root.addWidget(preview_label)
+        self.preview = LiveDisplayPreview()
+        self.preview.setFixedHeight(260)
+        self.preview.setToolTip("Live output preview using the current settings.")
+        root.addWidget(self.preview)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -173,6 +192,30 @@ class SettingsPage(QWidget):
         self._populate_from_settings(self._settings)
         self._update_pending_url()
 
+        for widget in (
+            self.target_width,
+            self.target_height,
+            self.margin_top,
+            self.margin_right,
+            self.margin_bottom,
+            self.margin_left,
+            self.title_size,
+            self.section_size,
+            self.lyrics_size,
+        ):
+            widget.valueChanged.connect(self._update_preview)
+        for widget in (self.show_title_check, self.show_section_check):
+            widget.toggled.connect(self._update_preview)
+        self.align_combo.currentTextChanged.connect(self._update_preview)
+        for widget in (self.font_family_edit, self.text_color, self.title_color, self.section_color, self.bg_color):
+            widget.textChanged.connect(self._update_preview)
+        self._update_preview()
+
+    def _update_preview(self, *_args) -> None:
+        state = dict(DEMO_PAYLOAD)
+        state["config"] = display_config_from_settings(self._collect_settings())
+        self.preview.set_state(state)
+
     def _color_row(self, line_edit: QLineEdit, allow_transparent: bool = False) -> QWidget:
         w = QWidget()
         h = QHBoxLayout(w)
@@ -212,6 +255,7 @@ class SettingsPage(QWidget):
         self.section_color.setText(s.section_color)
         self.bg_color.setText(s.background_color)
         self._update_pending_url()
+        self._update_preview()
 
     def _computed_url(self) -> str:
         host = self.host_edit.text().strip() or "127.0.0.1"
