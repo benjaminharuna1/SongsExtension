@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -30,8 +31,8 @@ class SettingsPage(QWidget):
         self._server_url = server_url
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(32, 32, 32, 32)
-        root.setSpacing(14)
+        root.setContentsMargins(24, 24, 24, 24)
+        root.setSpacing(12)
 
         title = QLabel("Settings")
         title.setObjectName("PageTitle")
@@ -42,16 +43,33 @@ class SettingsPage(QWidget):
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
 
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 10, 0)
+        content_layout.setSpacing(12)
+
         form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         form.setHorizontalSpacing(12)
         form.setVerticalSpacing(8)
 
         self.host_edit = QLineEdit()
+        self.host_edit.setMinimumWidth(280)
         self.port_spin = QSpinBox()
         self.port_spin.setRange(1, 65535)
+        self.port_spin.setMinimumWidth(140)
 
         self.url_label = QLineEdit(self._server_url)
         self.url_label.setReadOnly(True)
+        self.url_label.setMinimumWidth(280)
         copy_btn = QPushButton("Copy URL")
         copy_btn.setProperty("secondary", True)
         copy_btn.clicked.connect(self._copy_url)
@@ -69,14 +87,33 @@ class SettingsPage(QWidget):
         self.show_title_check = QCheckBox("Show song title on live output")
         self.show_section_check = QCheckBox("Show section/slide label on live output")
 
-        self.title_size = QSpinBox(); self.title_size.setRange(10, 200)
-        self.section_size = QSpinBox(); self.section_size.setRange(10, 200)
-        self.lyrics_size = QSpinBox(); self.lyrics_size.setRange(10, 300)
+        self.target_width = QSpinBox(); self.target_width.setRange(320, 7680); self.target_width.setSuffix(" px"); self.target_width.setMinimumWidth(130)
+        self.target_height = QSpinBox(); self.target_height.setRange(240, 4320); self.target_height.setSuffix(" px"); self.target_height.setMinimumWidth(130)
+        target_row = QHBoxLayout()
+        target_row.setContentsMargins(0, 0, 0, 0)
+        target_row.setSpacing(8)
+        target_row.addWidget(self.target_width)
+        target_row.addWidget(QLabel("×"))
+        target_row.addWidget(self.target_height)
+        target_row.addStretch(1)
+        target_wrap = QWidget()
+        target_wrap.setLayout(target_row)
+
+        self.margin_top = QSpinBox(); self.margin_top.setRange(0, 45); self.margin_top.setSuffix("%"); self.margin_top.setMinimumWidth(110)
+        self.margin_right = QSpinBox(); self.margin_right.setRange(0, 45); self.margin_right.setSuffix("%"); self.margin_right.setMinimumWidth(110)
+        self.margin_bottom = QSpinBox(); self.margin_bottom.setRange(0, 45); self.margin_bottom.setSuffix("%"); self.margin_bottom.setMinimumWidth(110)
+        self.margin_left = QSpinBox(); self.margin_left.setRange(0, 45); self.margin_left.setSuffix("%"); self.margin_left.setMinimumWidth(110)
+
+        self.title_size = QSpinBox(); self.title_size.setRange(10, 200); self.title_size.setMinimumWidth(110)
+        self.section_size = QSpinBox(); self.section_size.setRange(10, 200); self.section_size.setMinimumWidth(110)
+        self.lyrics_size = QSpinBox(); self.lyrics_size.setRange(10, 300); self.lyrics_size.setMinimumWidth(110)
 
         self.align_combo = QComboBox()
         self.align_combo.addItems(["left", "center", "right"])
+        self.align_combo.setMinimumWidth(140)
 
         self.font_family_edit = QLineEdit()
+        self.font_family_edit.setMinimumWidth(220)
         self.text_color = QLineEdit()
         self.title_color = QLineEdit()
         self.section_color = QLineEdit()
@@ -88,6 +125,11 @@ class SettingsPage(QWidget):
         form.addRow("", self.pending_url_label)
         form.addRow("Title visible", self.show_title_check)
         form.addRow("Section label visible", self.show_section_check)
+        form.addRow("Target resolution (px)", target_wrap)
+        form.addRow("Safe margin top (% of height)", self.margin_top)
+        form.addRow("Safe margin right (% of width)", self.margin_right)
+        form.addRow("Safe margin bottom (% of height)", self.margin_bottom)
+        form.addRow("Safe margin left (% of width)", self.margin_left)
         form.addRow("Title font size (px)", self.title_size)
         form.addRow("Section label font size (px)", self.section_size)
         form.addRow("Lyrics font size (px)", self.lyrics_size)
@@ -98,12 +140,16 @@ class SettingsPage(QWidget):
         form.addRow("Section label color", self._color_row(self.section_color))
         form.addRow("Background color", self._color_row(self.bg_color, allow_transparent=True))
 
-        root.addLayout(form)
+        content_layout.addLayout(form)
 
-        hint = QLabel("Tip: set Background color to 'transparent' for vMix overlay. Host/port changes apply after restarting the app. Display style changes apply immediately.")
+        hint = QLabel("Tip: set Background color to 'transparent' for vMix overlay. The display renders at the target resolution (scaled to fit the browser window), and safe margins are percentages of that target size. Host/port changes apply after restarting the app. Display style changes apply immediately.")
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
-        root.addWidget(hint)
+        content_layout.addWidget(hint)
+        content_layout.addStretch(1)
+
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("Muted")
@@ -120,7 +166,6 @@ class SettingsPage(QWidget):
         actions.addWidget(self.reset_btn)
         actions.addWidget(self.save_btn)
         root.addLayout(actions)
-        root.addStretch(1)
 
         self.host_edit.textChanged.connect(self._update_pending_url)
         self.port_spin.valueChanged.connect(self._update_pending_url)
@@ -133,6 +178,7 @@ class SettingsPage(QWidget):
         h = QHBoxLayout(w)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(8)
+        line_edit.setMinimumWidth(170)
         h.addWidget(line_edit, 1)
         pick = QPushButton("Pick...")
         pick.setProperty("secondary", True)
@@ -150,6 +196,12 @@ class SettingsPage(QWidget):
         self.port_spin.setValue(int(s.server_port))
         self.show_title_check.setChecked(bool(s.show_title))
         self.show_section_check.setChecked(bool(s.show_section_label))
+        self.target_width.setValue(int(s.target_width_px))
+        self.target_height.setValue(int(s.target_height_px))
+        self.margin_top.setValue(int(s.safe_margin_top_pct))
+        self.margin_right.setValue(int(s.safe_margin_right_pct))
+        self.margin_bottom.setValue(int(s.safe_margin_bottom_pct))
+        self.margin_left.setValue(int(s.safe_margin_left_pct))
         self.title_size.setValue(int(s.title_font_size_px))
         self.section_size.setValue(int(s.section_font_size_px))
         self.lyrics_size.setValue(int(s.lyrics_font_size_px))
@@ -208,6 +260,12 @@ class SettingsPage(QWidget):
         s.server_port = int(self.port_spin.value())
         s.show_title = self.show_title_check.isChecked()
         s.show_section_label = self.show_section_check.isChecked()
+        s.target_width_px = int(self.target_width.value())
+        s.target_height_px = int(self.target_height.value())
+        s.safe_margin_top_pct = int(self.margin_top.value())
+        s.safe_margin_right_pct = int(self.margin_right.value())
+        s.safe_margin_bottom_pct = int(self.margin_bottom.value())
+        s.safe_margin_left_pct = int(self.margin_left.value())
         s.title_font_size_px = int(self.title_size.value())
         s.section_font_size_px = int(self.section_size.value())
         s.lyrics_font_size_px = int(self.lyrics_size.value())
@@ -226,5 +284,5 @@ class SettingsPage(QWidget):
         self._settings = load_settings()
         self._populate_from_settings(self._settings)
         self.settings_saved.emit(self._settings)
-        self.status_label.setText("Settings saved. Display style applied immediately; host/port requires app restart.")
-        QMessageBox.information(self, "Settings saved", "Settings saved. Display style changes apply immediately. Host/port changes apply after app restart.")
+        self.status_label.setText("Settings saved. Display style (including resolution and margins) applied immediately; host/port requires app restart.")
+        QMessageBox.information(self, "Settings saved", "Settings saved. Display style changes (including target resolution and safe margins) apply immediately. Host/port changes apply after app restart.")

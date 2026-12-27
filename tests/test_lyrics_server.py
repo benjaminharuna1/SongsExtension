@@ -3,6 +3,43 @@
 from ewbridge.server.lyrics_server import LyricsServer
 
 
+def test_display_html_applies_margins_and_visibility_toggles():
+    server = LyricsServer()
+    server.set_config({
+        "show_title": False,
+        "show_section_label": True,
+        "target_width_px": 1280,
+        "target_height_px": 720,
+        "safe_margin_top_pct": 7,
+        "safe_margin_right_pct": 8,
+        "safe_margin_bottom_pct": 9,
+        "safe_margin_left_pct": 10,
+    })
+    server.publish({"title": "Song", "section": "Verse 1", "text": "Line 1", "index": 0, "total": 2})
+    server._build()
+    html = server._app.test_client().get("/display").get_data(as_text=True)
+    # Initial state embedded in the page carries all display settings.
+    assert '"show_title": false' in html
+    assert '"show_section_label": true' in html
+    assert '"target_width_px": 1280' in html
+    assert '"target_height_px": 720' in html
+    assert '"safe_margin_top_pct": 7' in html
+    assert '"safe_margin_right_pct": 8' in html
+    assert '"safe_margin_bottom_pct": 9' in html
+    assert '"safe_margin_left_pct": 10' in html
+    # Client renders at the target resolution, scales to fit, and converts margins to px.
+    assert 'id="stage"' in html
+    assert "stageEl.style.width" in html
+    assert "stageEl.style.height" in html
+    assert "function fitStage()" in html
+    assert "wrapEl.style.paddingTop" in html
+    assert "wrapEl.style.paddingRight" in html
+    assert "wrapEl.style.paddingBottom" in html
+    assert "wrapEl.style.paddingLeft" in html
+    assert "const showTitle = isOn(cfg.show_title);" in html
+    assert "const showSection = isOn(cfg.show_section_label);" in html
+
+
 def test_lyrics_server_initial_state_and_config():
     server = LyricsServer()
     server.set_config({

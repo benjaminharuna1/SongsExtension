@@ -17,19 +17,22 @@ DISPLAY_HTML = r"""<!doctype html>
   <style>
     html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; }
     body { background: transparent; }
-    .wrap { position:absolute; inset:0; display:flex; align-items:flex-end; justify-content:center; padding:5vh 6vw; box-sizing:border-box; }
+    .stage { position:absolute; top:0; left:0; width:1920px; height:1080px; transform-origin: top left; }
+    .wrap { position:absolute; inset:0; display:flex; align-items:flex-end; justify-content:center; padding:0; box-sizing:border-box; }
     .card { width:100%; }
-    .title { margin-bottom:0.8vh; text-shadow:0 2px 8px rgba(0,0,0,0.85); }
-    .section { margin-bottom:1.2vh; text-shadow:0 2px 6px rgba(0,0,0,0.85); }
+    .title { margin-bottom:0; text-shadow:0 2px 8px rgba(0,0,0,0.85); }
+    .section { margin-bottom:0; text-shadow:0 2px 6px rgba(0,0,0,0.85); }
     .text { white-space:pre-wrap; font-weight:700; text-shadow:0 3px 14px rgba(0,0,0,0.95); line-height:1.25; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="card" id="card">
-      <div id="title" class="title"></div>
-      <div id="section" class="section"></div>
-      <div id="text" class="text"></div>
+  <div class="stage" id="stage">
+    <div class="wrap" id="wrap">
+      <div class="card" id="card">
+        <div id="title" class="title"></div>
+        <div id="section" class="section"></div>
+        <div id="text" class="text"></div>
+      </div>
     </div>
   </div>
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
@@ -38,11 +41,51 @@ DISPLAY_HTML = r"""<!doctype html>
     const sectionEl = document.getElementById('section');
     const textEl = document.getElementById('text');
     const cardEl = document.getElementById('card');
+    const wrapEl = document.getElementById('wrap');
+    const stageEl = document.getElementById('stage');
+    let stageSize = { w: 1920, h: 1080 };
+    function marginPct(value, fallback) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.max(0, Math.min(45, n));
+    }
+    function clampInt(value, fallback, lo, hi) {
+      const n = Math.round(Number(value));
+      if (!Number.isFinite(n)) return fallback;
+      return Math.max(lo, Math.min(hi, n));
+    }
+    function fitStage() {
+      const sw = window.innerWidth || stageSize.w;
+      const sh = window.innerHeight || stageSize.h;
+      const scale = Math.min(sw / stageSize.w, sh / stageSize.h);
+      const offsetX = (sw - stageSize.w * scale) / 2;
+      const offsetY = (sh - stageSize.h * scale) / 2;
+      stageEl.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(' + scale + ')';
+    }
+    function isOn(value) {
+      if (value === undefined || value === null) return true;
+      if (typeof value === 'string') {
+        const s = value.trim().toLowerCase();
+        return !(s === '' || s === 'false' || s === '0' || s === 'no' || s === 'off');
+      }
+      return !!value;
+    }
     function applyConfig(cfg) {
       cfg = cfg || {};
       const ff = cfg.font_family || 'Arial, Helvetica, sans-serif';
       document.body.style.background = cfg.background_color || 'transparent';
       cardEl.style.textAlign = cfg.text_align || 'center';
+      stageSize.w = clampInt(cfg.target_width_px, 1920, 320, 7680);
+      stageSize.h = clampInt(cfg.target_height_px, 1080, 240, 4320);
+      stageEl.style.width = stageSize.w + 'px';
+      stageEl.style.height = stageSize.h + 'px';
+      wrapEl.style.paddingTop = (stageSize.h * marginPct(cfg.safe_margin_top_pct, 5) / 100) + 'px';
+      wrapEl.style.paddingRight = (stageSize.w * marginPct(cfg.safe_margin_right_pct, 6) / 100) + 'px';
+      wrapEl.style.paddingBottom = (stageSize.h * marginPct(cfg.safe_margin_bottom_pct, 5) / 100) + 'px';
+      wrapEl.style.paddingLeft = (stageSize.w * marginPct(cfg.safe_margin_left_pct, 6) / 100) + 'px';
+      titleEl.style.marginBottom = (stageSize.h * 0.008) + 'px';
+      sectionEl.style.marginBottom = (stageSize.h * 0.012) + 'px';
+      fitStage();
       titleEl.style.fontFamily = ff;
       sectionEl.style.fontFamily = ff;
       textEl.style.fontFamily = ff;
@@ -59,8 +102,8 @@ DISPLAY_HTML = r"""<!doctype html>
       const cfg = payload.config || {};
       applyConfig(cfg);
       const text = payload.text || '';
-      const showTitle = cfg.show_title !== false;
-      const showSection = cfg.show_section_label !== false;
+      const showTitle = isOn(cfg.show_title);
+      const showSection = isOn(cfg.show_section_label);
       titleEl.textContent = (showTitle ? (payload.title || '') : '');
       sectionEl.textContent = (showSection ? (payload.section || '') : '');
       textEl.textContent = text;
@@ -70,6 +113,7 @@ DISPLAY_HTML = r"""<!doctype html>
     }
     const initial = {{ initial_state | tojson }};
     render(initial);
+    window.addEventListener('resize', fitStage);
 
     let socketOk = false;
     try {
@@ -112,6 +156,12 @@ def _default_config() -> dict[str, Any]:
         "background_color": "transparent",
         "text_align": "center",
         "font_family": "Arial, Helvetica, sans-serif",
+        "target_width_px": 1920,
+        "target_height_px": 1080,
+        "safe_margin_top_pct": 5,
+        "safe_margin_right_pct": 6,
+        "safe_margin_bottom_pct": 5,
+        "safe_margin_left_pct": 6,
     }
 
 

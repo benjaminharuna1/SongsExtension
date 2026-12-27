@@ -29,6 +29,12 @@ class AppSettings:
     background_color: str = "transparent"
     text_align: str = "center"  # left|center|right
     font_family: str = "Arial, Helvetica, sans-serif"
+    target_width_px: int = 1920
+    target_height_px: int = 1080
+    safe_margin_top_pct: int = 5
+    safe_margin_right_pct: int = 6
+    safe_margin_bottom_pct: int = 5
+    safe_margin_left_pct: int = 6
 
     def resolved_db_path(self) -> Path:
         value = (self.db_path or "").strip()
@@ -45,6 +51,16 @@ def _clamp_int(value: Any, default: int, lo: int, hi: int) -> int:
     except Exception:
         return default
     return max(lo, min(hi, v))
+
+
+def _coerce_bool(value: Any, default: bool = True) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return value.strip().lower() not in {"", "0", "false", "no", "off"}
+    return bool(value)
 
 
 def load_settings(path: Path | None = None) -> AppSettings:
@@ -67,7 +83,11 @@ def load_settings(path: Path | None = None) -> AppSettings:
     data["section_font_size_px"] = _clamp_int(data.get("section_font_size_px"), defaults.section_font_size_px, 10, 200)
     data["lyrics_font_size_px"] = _clamp_int(data.get("lyrics_font_size_px"), defaults.lyrics_font_size_px, 10, 300)
     for k in ("show_title", "show_section_label"):
-        data[k] = bool(data[k])
+        data[k] = _coerce_bool(data[k], getattr(defaults, k))
+    data["target_width_px"] = _clamp_int(data.get("target_width_px"), defaults.target_width_px, 320, 7680)
+    data["target_height_px"] = _clamp_int(data.get("target_height_px"), defaults.target_height_px, 240, 4320)
+    for k in ("safe_margin_top_pct", "safe_margin_right_pct", "safe_margin_bottom_pct", "safe_margin_left_pct"):
+        data[k] = _clamp_int(data.get(k), getattr(defaults, k), 0, 45)
     if data.get("text_align") not in {"left", "center", "right"}:
         data["text_align"] = "center"
     for k in ("text_color", "title_color", "section_color", "background_color", "font_family", "theme"):
@@ -97,4 +117,10 @@ def display_config_from_settings(settings: AppSettings) -> dict[str, Any]:
         "background_color": settings.background_color,
         "text_align": settings.text_align,
         "font_family": settings.font_family,
+        "target_width_px": settings.target_width_px,
+        "target_height_px": settings.target_height_px,
+        "safe_margin_top_pct": settings.safe_margin_top_pct,
+        "safe_margin_right_pct": settings.safe_margin_right_pct,
+        "safe_margin_bottom_pct": settings.safe_margin_bottom_pct,
+        "safe_margin_left_pct": settings.safe_margin_left_pct,
     }

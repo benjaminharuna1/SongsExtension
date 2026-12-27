@@ -9,7 +9,7 @@ Offline-first Windows desktop app for managing worship songs and presenting lyri
 - EasyWorship import (read-only): detects local EasyWorship installs/databases, lets you pick a version/source, previews songs, imports selected/all into local DB (duplicate handling + import history)
 - Presentation: generates slides from song sections, previous/next/black-clear, lines-per-slide control
 - Local lyrics server for vMix Browser Input (`/display`, `/health`) with live updates
-- Settings: server host/port + copy URL, show/hide title & section label, font sizes, colors, alignment, font family, transparent background
+- Settings: server host/port + copy URL, show/hide title & section label, target display resolution, customizable safe margins (percent of target resolution), font sizes, colors, alignment, font family, transparent background
 
 ## Requirements
 - Windows
@@ -32,7 +32,7 @@ python -m ewbridge
 1. Start the app and open **Settings** to confirm/copy the Browser URL (default: `http://127.0.0.1:8765/display`).
 2. In vMix, add a **Web Browser** / **Browser Input** and paste the URL.
 3. Open **Presentation**, select a song, and use Next/Previous/Black-Clear. The browser output updates live.
-4. Customize appearance in **Settings** (title/section visibility, font sizes, colors, alignment, transparent background). Display style changes apply immediately; host/port changes apply after restart.
+4. Customize appearance in **Settings** (title/section visibility, target resolution, safe margins, font sizes, colors, alignment, transparent background). The display renders at the target resolution and scales to fit the browser window; safe margins are percentages of that target resolution. Display style changes apply immediately; host/port changes apply after restart.
 
 ## EasyWorship import
 1. Open **Import Songs**.
