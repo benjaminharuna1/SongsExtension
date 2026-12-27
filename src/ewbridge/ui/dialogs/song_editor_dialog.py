@@ -1,7 +1,9 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFont, QKeyEvent, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
+    QCompleter,
     QComboBox,
     QDialog,
     QFormLayout,
@@ -12,15 +14,132 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from ewbridge.models.song import Song, SongSection
 from ewbridge.services.category_service import CategoryService
+from ewbridge.services.lyrics_parser import PLACEHOLDER_LABEL, SECTION_LABELS, parse_quick_lyrics, sections_to_quick_text
 
 
-SECTION_TYPES = ["verse", "chorus", "bridge", "pre-chorus", "tag", "outro", "ending", "custom"]
+SECTION_TYPES = ["verse", "chorus", "bridge", "pre-chorus", "tag", "outro", "ending", "intro", "custom"]
+
+
+class SectionLabelHighlighter(QSyntaxHighlighter):
+    def __init__(self, parent) -> None:
+        super().__init__(parent)
+        self.label_format = QTextCharFormat()
+        self.label_format.setForeground(QColor("#7CC7FF"))
+        self.label_format.setFontWeight(QFont.Weight.Bold)
+
+        self.placeholder_format = QTextCharFormat()
+        self.placeholder_format.setForeground(QColor("#E6C86E"))
+        self.placeholder_format.setFontWeight(QFont.Weight.Bold)
+        self.placeholder_format.setFontItalic(True)
+
+    def highlightBlock(self, text: str) -> None:  # type: ignore[override]
+        stripped = text.strip()
+        if not stripped:
+            return
+        lower = stripped.lower()
+        # Placeholder markers
+        if lower in ("[section label]", "[label]", "[add section label]", "[untitled section]") or (lower.startswith("[section label") and lower.endswith("]")):
+            self.setFormat(0, len(text), self.placeholder_format)
+            return
+        # Bracketed label line used in previews like [Verse 1]
+        if len(stripped) <= 40 and stripped.startswith('[') and stripped.endswith(']'):
+            inner = stripped[1:-1].strip().lower()
+            if not inner:
+                self.setFormat(0, len(text), self.placeholder_format)
+                return
+            labels = ("verse", "chorus", "bridge", "pre-chorus", "pre chorus", "tag", "ending", "intro", "outro")
+            if any(inner == l or inner.startswith(l + ' ') for l in labels) or inner == 'section label':
+                (self.setFormat(0, len(text), self.placeholder_format) if inner == 'section label' else self.setFormat(0, len(text), self.label_format))
+                return
+        if stripped.startswith('/'):
+            self.setFormat(0, len(text), self.label_format)
+            return
+        labels = ("verse", "chorus", "bridge", "pre-chorus", "pre chorus", "tag", "ending", "intro", "outro")
+        norm = lower.rstrip(':')
+        if len(stripped) <= 40 and any(norm == l or norm.startswith(l + ' ') for l in labels):
+            self.setFormat(0, len(text), self.label_format)
+
+
+class LabelCompleterEdit(QPlainTextEdit):
+    """Plain text editor: type '/' at line start to pick a section label."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        labels = [PLACEHOLDER_LABEL] + SECTION_LABELS
+        self._completer = QCompleter(labels, self)
+        self._completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self._completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        self._completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self._completer.setWidget(self)
+        self._completer.activated.connect(self._insert_completion)
+        self._highlighter = SectionLabelHighlighter(self.document())
+        self.setPlaceholderText(
+            "Verse 1\nLine 1\nLine 2\n\nChorus\nChorus line...\n\n[Section label]\nLine...\n\n(Type '/' at line start to insert a label)"
+        )
+
+    def _current_line_prefix(self) -> str:
+        cursor = self.textCursor()
+        pos = cursor.positionInBlock()
+        return cursor.block().text()[:pos]
+
+    def _insert_completion(self, completion: str) -> None:
+        cursor = self.textCursor()
+        prefix = self._current_line_prefix()
+        if prefix.lstrip().startswith("/"):
+            slash_index = prefix.find("/")
+            from PySide6.QtGui import QTextCursor
+            cursor.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.KeepAnchor, len(prefix) - slash_index)
+            cursor.insertText(completion + "\n")  # insert label without '/'
+        else:
+            cursor.insertText(completion + "\n")
+        self.setTextCursor(cursor)
+        self._completer.popup().hide()
+
+    def keyPressEvent(self, e: QKeyEvent) -> None:  # type: ignore[override]
+        c = self._completer
+        popup = c.popup()
+        if popup.isVisible():
+            if e.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return, Qt.Key.Key_Tab):
+                index = popup.currentIndex()
+                if not index.isValid():
+                    index = c.completionModel().index(0, 0)
+                if index.isValid():
+                    self._insert_completion(index.data())
+                    return
+            if e.key() == Qt.Key.Key_Escape:
+                popup.hide()
+                return
+            if e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+                super().keyPressEvent(e)
+                return
+
+        super().keyPressEvent(e)
+
+        prefix = self._current_line_prefix()
+        stripped = prefix.lstrip()
+        if stripped == "/":
+            c.setCompletionPrefix("")
+            cr = self.cursorRect()
+            cr.setWidth(max(260, popup.sizeHintForColumn(0) + 50))
+            c.complete(cr)
+            return
+        if stripped.startswith("/"):
+            query = stripped[1:]
+            c.setCompletionPrefix(query)
+            cr = self.cursorRect()
+            cr.setWidth(max(260, popup.sizeHintForColumn(0) + 50))
+            c.complete(cr)
+            if c.completionCount() == 0:
+                popup.hide()
+        else:
+            popup.hide()
 
 
 class SectionEditor(QWidget):
@@ -36,7 +155,7 @@ class SectionEditor(QWidget):
         self.type_combo = QComboBox()
         self.type_combo.addItems(SECTION_TYPES)
         self.label_edit = QLineEdit()
-        self.label_edit.setPlaceholderText("Section label (e.g. Verse 1)")
+        self.label_edit.setPlaceholderText("Section label (e.g. Verse 1) or leave blank")
         if section:
             idx = self.type_combo.findText(section.section_type)
             if idx >= 0:
@@ -64,7 +183,7 @@ class SectionEditor(QWidget):
 
         self.content_edit = QPlainTextEdit()
         self.content_edit.setPlaceholderText("Enter lyrics for this section...")
-        self.content_edit.setMinimumHeight(110)
+        self.content_edit.setMinimumHeight(90)
         if section:
             self.content_edit.setPlainText(section.content)
         layout.addWidget(self.content_edit)
@@ -75,7 +194,7 @@ class SectionEditor(QWidget):
     def to_payload(self) -> dict:
         return {
             "section_type": self.type_combo.currentText().strip() or "custom",
-            "section_label": self.label_edit.text().strip() or "Section",
+            "section_label": self.label_edit.text().strip(),
             "content": self.content_edit.toPlainText().strip(),
         }
 
@@ -91,7 +210,7 @@ class SongEditorDialog(QDialog):
         self.category_service = category_service
         self.song = song
         self.setWindowTitle("Edit Song" if song else "New Song")
-        self.resize(940, 800)
+        self.resize(980, 820)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 18, 18, 18)
@@ -114,7 +233,7 @@ class SongEditorDialog(QDialog):
         self.tags_edit = QLineEdit()
         self.tags_edit.setPlaceholderText("Comma-separated tags (e.g. hymn, worship, christmas)")
         self.notes_edit = QPlainTextEdit()
-        self.notes_edit.setMaximumHeight(80)
+        self.notes_edit.setMaximumHeight(70)
 
         self._load_categories()
         form.addRow("Title *", self.title_edit)
@@ -126,26 +245,53 @@ class SongEditorDialog(QDialog):
         form.addRow("Notes", self.notes_edit)
         root.addLayout(form)
 
+        self.tabs = QTabWidget()
+        root.addWidget(self.tabs, 1)
+
+        quick = QWidget()
+        ql = QVBoxLayout(quick)
+        ql.setContentsMargins(8, 8, 8, 8)
+        ql.setSpacing(8)
+        hint = QLabel(
+            "Fast editing: type lyrics normally. Type '/' at the start of a line to pick a section label. "
+            "The label is inserted as plain text (no '/'). Labels are color-highlighted. "
+            "Use '[Section label]' for sections without a name yet (you can fill it later). "
+            "A blank line creates a new section when no labels are used."
+        )
+        hint.setObjectName("Muted")
+        hint.setWordWrap(True)
+        ql.addWidget(hint)
+        self.quick_edit = LabelCompleterEdit()
+        ql.addWidget(self.quick_edit, 1)
+        self.tabs.addTab(quick, "Quick Edit")
+
+        details = QWidget()
+        dl = QVBoxLayout(details)
+        dl.setContentsMargins(8, 8, 8, 8)
+        dl.setSpacing(8)
         sections_header = QHBoxLayout()
-        sections_header.addWidget(QLabel("Lyric Sections"))
+        sections_header.addWidget(QLabel("Section details (label/type/content). Use this for fine control."))
         sections_header.addStretch(1)
         add_section_btn = QPushButton("Add Section")
         add_section_btn.setProperty("secondary", True)
         add_section_btn.clicked.connect(self.add_section)
         sections_header.addWidget(add_section_btn)
-        root.addLayout(sections_header)
+        dl.addLayout(sections_header)
 
         self.sections_container = QVBoxLayout()
         self.sections_container.setSpacing(10)
         self.sections_container.setContentsMargins(0, 0, 0, 0)
         sections_host = QWidget()
         sections_host.setLayout(self.sections_container)
-
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidget(sections_host)
-        root.addWidget(scroll, 1)
+        dl.addWidget(scroll, 1)
+        self.tabs.addTab(details, "Section Details")
+
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self._last_tab = 0
 
         footer = QHBoxLayout()
         footer.addStretch(1)
@@ -162,6 +308,7 @@ class SongEditorDialog(QDialog):
             self._populate(song)
         else:
             self.add_section()
+            self.quick_edit.setPlainText("")
 
     def _load_categories(self) -> None:
         self.category_combo.clear()
@@ -182,7 +329,35 @@ class SongEditorDialog(QDialog):
         if song.sections:
             for sec in song.sections:
                 self.add_section(sec)
+            self.quick_edit.setPlainText(sections_to_quick_text(song.sections))
         else:
+            self.add_section()
+            self.quick_edit.setPlainText("")
+
+    def _on_tab_changed(self, index: int) -> None:
+        if self._last_tab == 0 and index == 1:
+            text = self.quick_edit.toPlainText().strip()
+            if text:
+                sections = parse_quick_lyrics(text)
+                if sections:
+                    self._set_detail_sections(sections)
+        elif self._last_tab == 1 and index == 0:
+            sections = self._collect_detail_sections()
+            if sections:
+                self.quick_edit.setPlainText(sections_to_quick_text(sections))
+        self._last_tab = index
+
+    def _set_detail_sections(self, sections: list[dict]) -> None:
+        while self.sections_container.count():
+            item = self.sections_container.takeAt(0)
+            w = item.widget() if item else None
+            if w:
+                w.setParent(None)
+                w.deleteLater()
+        for sec in sections:
+            obj = SongSection(section_type=sec.get("section_type", "verse"), section_label=sec.get("section_label", ""), content=sec.get("content", ""))
+            self.add_section(obj)
+        if self.sections_container.count() == 0:
             self.add_section()
 
     def add_section(self, section: SongSection | None = None) -> None:
@@ -221,14 +396,36 @@ class SongEditorDialog(QDialog):
         editor.setParent(None)
         editor.deleteLater()
 
+    def _collect_detail_sections(self) -> list[dict]:
+        sections: list[dict] = []
+        for i in range(self.sections_container.count()):
+            item = self.sections_container.itemAt(i)
+            widget = item.widget() if item else None
+            if isinstance(widget, SectionEditor):
+                payload = widget.to_payload()
+                sections.append(payload)
+        cleaned = [s for s in sections if s.get("content") or s.get("section_label")]
+        return cleaned or sections[:1]
+
     def _on_save(self) -> None:
         if not self.title_edit.text().strip():
             QMessageBox.warning(self, "Missing title", "Song title is required.")
             self.title_edit.setFocus()
             return
+        if self.tabs.currentIndex() == 0:
+            text = self.quick_edit.toPlainText().strip()
+            if text:
+                sections = parse_quick_lyrics(text)
+                if sections:
+                    self._set_detail_sections(sections)
         self.accept()
 
     def get_payload(self) -> dict:
+        sections = self._collect_detail_sections()
+        if not sections:
+            text = self.quick_edit.toPlainText().strip()
+            if text:
+                sections = parse_quick_lyrics(text)
         data = {
             "title": self.title_edit.text().strip(),
             "author": self.author_edit.text().strip(),
@@ -239,12 +436,4 @@ class SongEditorDialog(QDialog):
             "notes": self.notes_edit.toPlainText().strip(),
             "source_type": "manual" if not self.song else self.song.source_type,
         }
-        sections = []
-        for i in range(self.sections_container.count()):
-            item = self.sections_container.itemAt(i)
-            widget = item.widget() if item else None
-            if isinstance(widget, SectionEditor):
-                payload = widget.to_payload()
-                if payload["content"] or payload["section_label"]:
-                    sections.append(payload)
         return {"data": data, "sections": sections}

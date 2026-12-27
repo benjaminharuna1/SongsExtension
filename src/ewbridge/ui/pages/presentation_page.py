@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -158,6 +159,32 @@ class PresentationPage(QWidget):
             pass
         self._rebuild_slides()
 
+    def _song_title_for_current(self) -> str:
+        if not self._current_song_id:
+            return ""
+        song = self.song_service.get_song(self._current_song_id)
+        return song.title if song else ""
+
+    def _section_color(self, label: str) -> QColor:
+        l = (label or "").strip().lower()
+        if not l or l.startswith("[section label"):
+            return QColor("#E6C86E")
+        if l.startswith("verse"):
+            return QColor("#7CC7FF")
+        if l.startswith("chorus"):
+            return QColor("#7CFF9B")
+        if l.startswith("bridge"):
+            return QColor("#FFB86B")
+        if l.startswith("pre-chorus") or l.startswith("pre chorus"):
+            return QColor("#C79BFF")
+        if l.startswith("tag"):
+            return QColor("#FFD86B")
+        if l.startswith("ending") or l.startswith("outro"):
+            return QColor("#FF8FA3")
+        if l.startswith("intro"):
+            return QColor("#8CEBFF")
+        return QColor("#D8DEE9")
+
     def _rebuild_slides(self) -> None:
         if not self._current_song_id:
             return
@@ -168,14 +195,21 @@ class PresentationPage(QWidget):
         self.slide_list.blockSignals(True)
         self.slide_list.clear()
         for sl in self._slides:
-            item = QListWidgetItem(f"{sl.index + 1}. {sl.section_label}")
+            label = (sl.section_label or "").strip() or "[Section label]"
+            item = QListWidgetItem(f"{sl.index + 1}. {label}")
             item.setData(Qt.ItemDataRole.UserRole, sl.index)
+            item.setForeground(self._section_color(label))
+            font = item.font()
+            font.setBold(True)
+            item.setFont(font)
             self.slide_list.addItem(item)
         self.slide_list.blockSignals(False)
-        self.current_meta.setText(f"{song.title} — {len(self._slides)} slide(s)")
+        self.current_meta.setText(f"{song.title} - {len(self._slides)} slide(s)")
         if self._slides:
             self.slide_list.setCurrentRow(0)
         else:
+            if hasattr(self, "section_label_preview"):
+                self.section_label_preview.setText("")
             self.preview.setText("")
 
     def _emit_current(self) -> None:
@@ -186,7 +220,13 @@ class PresentationPage(QWidget):
         if row < 0 or row >= len(self._slides):
             return
         sl = self._slides[row]
+        label = (sl.section_label or "").strip() or "[Section label]"
+        color = self._section_color(label).name()
+        if hasattr(self, "section_label_preview"):
+            self.section_label_preview.setText(label)
+            self.section_label_preview.setStyleSheet(f"font-size: 18px; font-weight: 700; padding: 4px 2px; color: {color};")
         self.preview.setText(sl.text)
+        self.current_meta.setText(f"{self._song_title_for_current()} - Slide {sl.index + 1}/{len(self._slides)} | {label}")
         self._emit_current()
 
     def next_slide(self) -> None:
