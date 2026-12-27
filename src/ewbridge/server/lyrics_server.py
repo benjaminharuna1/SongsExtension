@@ -19,20 +19,25 @@ DISPLAY_HTML = r"""<!doctype html>
     body { background: transparent; }
     .stage { position:absolute; top:0; left:0; width:1920px; height:1080px; transform-origin: top left; }
     .wrap { position:absolute; inset:0; display:flex; align-items:flex-end; justify-content:center; padding:0; box-sizing:border-box; }
-    .card { width:100%; }
-    .title { margin-bottom:0; text-shadow:0 2px 8px rgba(0,0,0,0.85); }
-    .section { margin-bottom:0; text-shadow:0 2px 6px rgba(0,0,0,0.85); }
-    .text { white-space:pre-wrap; font-weight:700; text-shadow:0 3px 14px rgba(0,0,0,0.95); line-height:1.25; }
+    .card { width:100%; min-width:0; box-sizing:border-box; transform-origin: center bottom; }
+    .title { margin-bottom:0; text-shadow:0 2px 8px rgba(0,0,0,0.85); overflow-wrap:anywhere; }
+    .section { margin-bottom:0; text-shadow:0 2px 6px rgba(0,0,0,0.85); overflow-wrap:anywhere; }
+    .text { white-space:pre-wrap; font-weight:700; text-shadow:0 3px 14px rgba(0,0,0,0.95); line-height:1.25; overflow-wrap:anywhere; }
+    .safe-guide { position:absolute; display:none; border:1px dashed rgba(125,160,220,0.85); box-sizing:border-box; pointer-events:none; }
+    .preview-info { position:absolute; display:none; top:6px; left:8px; padding:2px 6px; border-radius:4px; background:rgba(22,23,27,0.82); color:#c9ccd4; font:12px/1.4 Arial, Helvetica, sans-serif; pointer-events:none; z-index:10; }
   </style>
   {% if preview_mode %}
   <style>
     html { background: repeating-conic-gradient(#2a2c33 0% 25%, #202227 0% 50%) 50% / 24px 24px; }
     #stage { outline: 1px dashed #454954; }
+    .safe-guide { display:block; }
+    .preview-info { display:block; }
   </style>
   {% endif %}
 </head>
 <body>
   <div class="stage" id="stage">
+    <div class="safe-guide" id="safe-guide"></div>
     <div class="wrap" id="wrap">
       <div class="card" id="card">
         <div id="title" class="title"></div>
@@ -41,6 +46,7 @@ DISPLAY_HTML = r"""<!doctype html>
       </div>
     </div>
   </div>
+  <div class="preview-info" id="preview-info"></div>
   {% if not preview_mode %}
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
   {% endif %}
@@ -51,6 +57,8 @@ DISPLAY_HTML = r"""<!doctype html>
     const cardEl = document.getElementById('card');
     const wrapEl = document.getElementById('wrap');
     const stageEl = document.getElementById('stage');
+    const guideEl = document.getElementById('safe-guide');
+    const previewInfoEl = document.getElementById('preview-info');
     let stageSize = { w: 1920, h: 1080 };
     function marginPct(value, fallback) {
       const n = Number(value);
@@ -87,10 +95,33 @@ DISPLAY_HTML = r"""<!doctype html>
       stageSize.h = clampInt(cfg.target_height_px, 1080, 240, 4320);
       stageEl.style.width = stageSize.w + 'px';
       stageEl.style.height = stageSize.h + 'px';
-      wrapEl.style.paddingTop = (stageSize.h * marginPct(cfg.safe_margin_top_pct, 5) / 100) + 'px';
-      wrapEl.style.paddingRight = (stageSize.w * marginPct(cfg.safe_margin_right_pct, 6) / 100) + 'px';
-      wrapEl.style.paddingBottom = (stageSize.h * marginPct(cfg.safe_margin_bottom_pct, 5) / 100) + 'px';
-      wrapEl.style.paddingLeft = (stageSize.w * marginPct(cfg.safe_margin_left_pct, 6) / 100) + 'px';
+      const mTopPct = marginPct(cfg.safe_margin_top_pct, 5);
+      const mRightPct = marginPct(cfg.safe_margin_right_pct, 6);
+      const mBottomPct = marginPct(cfg.safe_margin_bottom_pct, 5);
+      const mLeftPct = marginPct(cfg.safe_margin_left_pct, 6);
+      const mTop = stageSize.h * mTopPct / 100;
+      const mRight = stageSize.w * mRightPct / 100;
+      const mBottom = stageSize.h * mBottomPct / 100;
+      const mLeft = stageSize.w * mLeftPct / 100;
+      wrapEl.style.paddingTop = mTop + 'px';
+      wrapEl.style.paddingRight = mRight + 'px';
+      wrapEl.style.paddingBottom = mBottom + 'px';
+      wrapEl.style.paddingLeft = mLeft + 'px';
+      // Inner padding keeps text off the safe-area boundary at every resolution.
+      const innerPadV = stageSize.h * 0.015;
+      const innerPadH = stageSize.w * 0.02;
+      cardEl.style.paddingTop = innerPadV + 'px';
+      cardEl.style.paddingBottom = innerPadV + 'px';
+      cardEl.style.paddingLeft = innerPadH + 'px';
+      cardEl.style.paddingRight = innerPadH + 'px';
+      guideEl.style.top = mTop + 'px';
+      guideEl.style.right = mRight + 'px';
+      guideEl.style.bottom = mBottom + 'px';
+      guideEl.style.left = mLeft + 'px';
+      if (previewInfoEl) {
+        previewInfoEl.textContent = stageSize.w + '×' + stageSize.h
+          + ' · margins T' + mTopPct + '% R' + mRightPct + '% B' + mBottomPct + '% L' + mLeftPct + '%';
+      }
       titleEl.style.marginBottom = (stageSize.h * 0.008) + 'px';
       sectionEl.style.marginBottom = (stageSize.h * 0.012) + 'px';
       fitStage();
@@ -103,6 +134,24 @@ DISPLAY_HTML = r"""<!doctype html>
       titleEl.style.fontSize = (cfg.title_font_size_px || 42) + 'px';
       sectionEl.style.fontSize = (cfg.section_font_size_px || 28) + 'px';
       textEl.style.fontSize = (cfg.lyrics_font_size_px || 64) + 'px';
+    }
+    function fitContent() {
+      cardEl.style.transform = '';
+      const wrapStyle = window.getComputedStyle(wrapEl);
+      const padLeft = parseFloat(wrapStyle.paddingLeft || '0') || 0;
+      const padRight = parseFloat(wrapStyle.paddingRight || '0') || 0;
+      const padTop = parseFloat(wrapStyle.paddingTop || '0') || 0;
+      const padBottom = parseFloat(wrapStyle.paddingBottom || '0') || 0;
+      const availW = wrapEl.clientWidth - padLeft - padRight;
+      const availH = wrapEl.clientHeight - padTop - padBottom;
+      if (availW <= 0 || availH <= 0) return;
+      const cardW = cardEl.offsetWidth || availW;
+      const cardH = cardEl.offsetHeight || 0;
+      if (cardH <= 0) return;
+      const scale = Math.min(1, availW / cardW, availH / cardH);
+      if (scale < 0.999) {
+        cardEl.style.transform = 'scale(' + scale + ')';
+      }
     }
     function render(payload) {
       payload = payload || {};
@@ -118,6 +167,7 @@ DISPLAY_HTML = r"""<!doctype html>
       titleEl.style.display = (text && showTitle && titleEl.textContent) ? 'block' : 'none';
       sectionEl.style.display = (text && showSection && sectionEl.textContent) ? 'block' : 'none';
       textEl.style.display = text ? 'block' : 'none';
+      fitContent();
     }
     const initial = {{ initial_state | tojson }};
     render(initial);

@@ -22,8 +22,33 @@ def test_preview_display_html_matches_live_page_without_network():
     assert "socket.io.min.js" not in preview_html
     assert "setInterval(poll" not in preview_html
     assert "repeating-conic-gradient" in preview_html
-    # Same render/applyConfig code drives both modes.
-    for marker in ("function render(payload)", "function applyConfig(cfg)", "function fitStage()", '"title": "Song"'):
+    # Safe margins are visible in preview via a guide and readout, hidden on live output.
+    assert "safe-guide" in preview_html
+    assert "preview-info" in preview_html
+    assert "guideEl.style.top" in preview_html
+    assert "guideEl.style.right" in preview_html
+    assert "guideEl.style.bottom" in preview_html
+    assert "guideEl.style.left" in preview_html
+    assert "margins T" in preview_html
+    assert ".safe-guide { position:absolute; display:none;" in live_html
+    assert ".preview-info { position:absolute; display:none;" in live_html
+    # Same render/applyConfig code drives both modes, including safe-area fitting.
+    for marker in (
+        "function render(payload)",
+        "function applyConfig(cfg)",
+        "function fitStage()",
+        "function fitContent()",
+        "fitContent();",
+        "overflow-wrap:anywhere",
+        "box-sizing:border-box",
+        "cardEl.style.paddingTop",
+        "cardEl.style.paddingBottom",
+        "cardEl.style.paddingLeft",
+        "cardEl.style.paddingRight",
+        "innerPadV",
+        "innerPadH",
+        '"title": "Song"',
+    ):
         assert marker in live_html
         assert marker in preview_html
 
