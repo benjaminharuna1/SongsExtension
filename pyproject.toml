@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ewbridge"
+version = "0.1.0"
+description = "EasyWorship–vMix Bridge: offline song management and vMix lyrics presentation"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "PySide6>=6.10.3,<6.11",
+  "platformdirs>=4.16,<5",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=9.2,<10",
+]
+
+[project.scripts]
+ewbridge = "ewbridge.app:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["src"]
