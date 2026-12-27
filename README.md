@@ -1,11 +1,15 @@
-# EasyWorship–vMix Bridge
+﻿# EasyWorship-vMix Bridge
 
-Offline-first Windows desktop app for managing worship songs and presenting lyrics to vMix via Browser Input.
+Offline-first Windows desktop app for managing worship songs and presenting lyrics to vMix via a local Browser Input source.
 
-## Phase 1 (current)
-- PySide6 desktop shell with navigation
+## Current status (implemented)
+- PySide6 desktop app (dark UI) with navigation: Dashboard, Song Library, Import Songs, Categories, Presentation, Settings
 - Local SQLite database (stdlib `sqlite3`) with versioned migrations (`PRAGMA user_version`)
-- Manual song CRUD + song library (create, edit, delete, search)
+- Song management: create/edit/delete/search, categories, tags/notes, structured lyric sections, duplicate, recently used
+- EasyWorship import (read-only): detects local EasyWorship installs/databases, lets you pick a version/source, previews songs, imports selected/all into local DB (duplicate handling + import history)
+- Presentation: generates slides from song sections, previous/next/black-clear, lines-per-slide control
+- Local lyrics server for vMix Browser Input (`/display`, `/health`) with live updates
+- Settings: server host/port + copy URL, show/hide title & section label, font sizes, colors, alignment, font family, transparent background
 
 ## Requirements
 - Windows
@@ -24,12 +28,45 @@ pip install -e ".[dev]"
 python -m ewbridge
 ```
 
-## Test
+## Use with vMix
+1. Start the app and open **Settings** to confirm/copy the Browser URL (default: `http://127.0.0.1:8765/display`).
+2. In vMix, add a **Web Browser** / **Browser Input** and paste the URL.
+3. Open **Presentation**, select a song, and use Next/Previous/Black-Clear. The browser output updates live.
+4. Customize appearance in **Settings** (title/section visibility, font sizes, colors, alignment, transparent background). Display style changes apply immediately; host/port changes apply after restart.
+
+## EasyWorship import
+1. Open **Import Songs**.
+2. The app scans common EasyWorship data locations and lists detected sources (version/profile/Data or Archive).
+3. Select a source (or browse to a folder containing `Songs.db` and `SongWords.db`).
+4. Click **Load / Preview**, then **Import Selected** or **Import All**.
+
+Notes:
+- EasyWorship files are opened **read-only**; the app never modifies EasyWorship databases.
+- Support is based on actual DB formats tested (including local EW7/EW8 databases on the development machine). If a DB format differs, use the PoC script to inspect before importing.
+
+## PoC / diagnostics
+```powershell
+python scripts/easyworship_poc.py "C:\Path\To\EasyWorship\Databases\Data" --report-out report.json
+```
+
+## Tests
 ```powershell
 pytest -q
 ```
 
-## Notes
-- App data (DB/settings/logs) is stored in the per-user app data directory by default.
-- EasyWorship is an import source only; the app never modifies EasyWorship files.
-- vMix integration and EasyWorship import are planned for later phases.
+## Data locations
+- App data (DB/settings/logs): per-user app data directory (via `platformdirs`).
+- Default DB: `ewbridge.db` in the app data directory.
+
+## Packaging (Windows, optional)
+```powershell
+pip install -e ".[dev,build]"
+pyinstaller --noconfirm --clean --name EWBridge --windowed --collect-all PySide6 --add-data "src/ewbridge/ui/styles;ewbridge/ui/styles" src/ewbridge/__main__.py
+```
+The built app will be in `dist/EWBridge/`.
+
+## Known limitations
+- Presentation is generated from sections/line chunking (no manual per-slide break editor yet).
+- No full two-way sync with EasyWorship; import is one-way into local DB.
+- vMix control is via Browser Input output (no vMix API control yet).
+- Packaging/build should be validated on the target Windows machine.

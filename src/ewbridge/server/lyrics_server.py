@@ -71,7 +71,6 @@ DISPLAY_HTML = r"""<!doctype html>
     const initial = {{ initial_state | tojson }};
     render(initial);
 
-    // Realtime via Socket.IO when available; fallback to polling for offline use.
     let socketOk = false;
     try {
       if (typeof io !== 'undefined') {
@@ -91,7 +90,7 @@ DISPLAY_HTML = r"""<!doctype html>
           const data = await res.json();
           if (data && data.state) render(data.state);
         }
-      } catch (e) { /* ignore */ }
+      } catch (e) { }
     }
     setInterval(poll, 500);
   </script>
@@ -129,7 +128,8 @@ class LyricsServer:
     _thread: threading.Thread | None = None
     _socketio: SocketIO | None = None
     _app: Flask | None = None
-    _started: bool = False
+    _started: threading.Event = field(default_factory=threading.Event)
+    _failed: threading.Event = field(default_factory=threading.Event)
     error: str | None = None
 
     def _build(self) -> None:
@@ -162,12 +162,14 @@ class LyricsServer:
 
     @property
     def is_running(self) -> bool:
-        return self._started and self._thread is not None and self._thread.is_alive()
+        return self._thread is not None and self._thread.is_alive() and not self._failed.is_set()
 
     def start(self) -> None:
         if self.is_running:
             return
         self.error = None
+        self._failed.clear()
+        self._started.clear()
         self._state = {**_default_state(), "config": {**_default_config(), **self._config}}
         self._build()
         assert self._app is not None
@@ -175,14 +177,21 @@ class LyricsServer:
 
         def run() -> None:
             try:
+                # signal "starting"; werkzeug will block inside run()
+                self._started.set()
                 self._socketio.run(self._app, host=self.host, port=self.port, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)
             except Exception as exc:  # noqa: BLE001
                 self.error = str(exc)
-                self._started = False
+                self._failed.set()
 
         self._thread = threading.Thread(target=run, name="ewbridge-lyrics-server", daemon=True)
         self._thread.start()
-        self._started = True
+        # give it a moment to fail fast (port in use etc.)
+        self._started.wait(timeout=1.0)
+        import time
+        time.sleep(0.3)
+        if self._failed.is_set() and self.error:
+            raise RuntimeError(self.error)
 
     def set_config(self, config: dict[str, Any]) -> None:
         self._config = {**_default_config(), **(config or {})}
