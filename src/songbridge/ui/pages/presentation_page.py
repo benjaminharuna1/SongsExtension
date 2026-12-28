@@ -2,9 +2,10 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt, Signal
+from PySide6.QtCore import QStandardPaths, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -26,10 +27,65 @@ from songbridge.models.slide import Slide
 from songbridge.services.category_service import CategoryService
 from songbridge.services.schedule_file import load_schedule_file as read_schedule_file
 from songbridge.services.schedule_file import save_schedule_file as write_schedule_file
-from songbridge.services.slide_service import build_slides_for_song, section_display_label
+from songbridge.services.slide_service import build_slides_for_song, section_display_label, section_explicit_label
 from songbridge.services.song_service import SongService
 from songbridge.ui.dialogs.add_songs_dialog import AddSongsToScheduleDialog
 from songbridge.ui.live_preview import LiveDisplayPreview
+
+
+class SmoothScrollListWidget(QListWidget):
+    """List widget with browser-like per-pixel smooth wheel scrolling."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._scroll_target = 0
+        self._scroll_timer = QTimer(self)
+        self._scroll_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._scroll_timer.setInterval(16)
+        self._scroll_timer.timeout.connect(self._animate_scroll_step)
+        self.verticalScrollBar().sliderPressed.connect(self.stop_smooth_scroll)
+
+    def stop_smooth_scroll(self) -> None:
+        self._scroll_timer.stop()
+        self._scroll_target = self.verticalScrollBar().value()
+
+    def scroll_by_pixels(self, delta: int) -> None:
+        bar = self.verticalScrollBar()
+        if bar.maximum() <= bar.minimum() or delta == 0:
+            return
+        if not self._scroll_timer.isActive():
+            self._scroll_target = bar.value()
+        target = max(bar.minimum(), min(bar.maximum(), self._scroll_target + int(delta)))
+        self._scroll_target = target
+        if not self._scroll_timer.isActive() and target != bar.value():
+            self._scroll_timer.start()
+
+    def _animate_scroll_step(self) -> None:
+        bar = self.verticalScrollBar()
+        self._scroll_target = max(bar.minimum(), min(bar.maximum(), self._scroll_target))
+        current = bar.value()
+        diff = self._scroll_target - current
+        if diff == 0:
+            self._scroll_timer.stop()
+            return
+        step = int(round(diff * 0.22))
+        if step == 0:
+            step = 1 if diff > 0 else -1
+        bar.setValue(current + step)
+        if bar.value() == self._scroll_target:
+            self._scroll_timer.stop()
+
+    def wheelEvent(self, event) -> None:  # type: ignore[override]
+        pixel_delta = event.pixelDelta().y()
+        angle_delta = event.angleDelta().y()
+        if pixel_delta:
+            self.scroll_by_pixels(-pixel_delta)
+        elif angle_delta:
+            self.scroll_by_pixels(int(-(angle_delta / 120.0) * 90))
+        else:
+            super().wheelEvent(event)
+            return
+        event.accept()
 
 
 class PresentationPage(QWidget):
@@ -130,9 +186,14 @@ class PresentationPage(QWidget):
         self.slide_view_combo.currentIndexChanged.connect(self._apply_slide_view_text)
         slide_header.addWidget(self.slide_view_combo)
         mid_l.addLayout(slide_header)
-        self.slide_list = QListWidget()
+        self.slide_list = SmoothScrollListWidget()
         self.slide_list.setWordWrap(True)
         self.slide_list.setResizeMode(QListView.ResizeMode.Adjust)
+        self.slide_list.setUniformItemSizes(False)
+        self.slide_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.slide_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.slide_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.slide_list.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.slide_list.currentRowChanged.connect(self._on_slide_changed)
         mid_l.addWidget(self.slide_list, 1)
         splitter.addWidget(mid)
@@ -353,6 +414,11 @@ class PresentationPage(QWidget):
     def _slide_label(self, sl: Slide) -> str:
         return section_display_label(sl.section_label, sl.text) or "Section"
 
+    def _slide_explicit_label(self, sl: Slide) -> str:
+        if not getattr(sl, "section_has_label", True):
+            return ""
+        return section_explicit_label(sl.section_label)
+
     def _slide_view_mode(self) -> str:
         value = self.slide_view_combo.currentData()
         return str(value) if value in {"lyrics", "labels"} else "lyrics"
@@ -369,17 +435,29 @@ class PresentationPage(QWidget):
         if mode == "labels":
             return f"{number}. {self._slide_label(sl)}"
         text = (sl.text or "").strip()
-        return f"{number}. {text}" if text else f"{number}. (empty)"
+        explicit = self._slide_explicit_label(sl)
+        if explicit:
+            return f"{number}. {explicit}\n{text}" if text else f"{number}. {explicit}"
+        return f"{number}. {text}" if text else f"{number}."
 
     def _apply_slide_view_text(self, *_args) -> None:
+        self.slide_list.stop_smooth_scroll()
+        scrollbar = self.slide_list.verticalScrollBar()
+        old_max = scrollbar.maximum()
+        old_value = scrollbar.value()
+        ratio = (old_value / old_max) if old_max > 0 else 0.0
         mode = self._slide_view_mode()
         for row in range(self.slide_list.count()):
             if row < len(self._slides):
                 item = self.slide_list.item(row)
                 if item is not None:
                     item.setText(self._slide_item_text(self._slides[row], mode))
+        self.slide_list.doItemsLayout()
+        new_max = scrollbar.maximum()
+        scrollbar.setValue(int(round(ratio * new_max)) if new_max > 0 else 0)
 
     def _rebuild_slides(self, *_args) -> None:
+        self.slide_list.stop_smooth_scroll()
         if not self._current_song_id:
             self._slides = []
             self.slide_list.blockSignals(True)
@@ -426,6 +504,7 @@ class PresentationPage(QWidget):
     def _on_slide_changed(self, row: int) -> None:
         if row < 0 or row >= len(self._slides):
             return
+        self.slide_list.stop_smooth_scroll()
         sl = self._slides[row]
         label = self._slide_label(sl)
         color = self._section_color(label).name()

@@ -10,3 +10,4 @@ class Slide:
     section_label: str
     section_type: str
     text: str
+    section_has_label: bool = True

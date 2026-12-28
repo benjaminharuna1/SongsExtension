@@ -53,8 +53,10 @@ def test_section_without_label_uses_first_line_as_label():
     )
     slides = build_slides_for_song(song, lines_per_slide=4)
     assert slides[0].section_label == "First unlabeled line"
+    assert slides[0].section_has_label is False
     assert slides[0].text == "First unlabeled line\nSecond line"
     assert slides[1].section_label == "Another first line"
+    assert slides[1].section_has_label is False
 
     chunked = build_slides_for_song(
         Song(

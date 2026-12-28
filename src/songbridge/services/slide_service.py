@@ -15,15 +15,25 @@ _PLACEHOLDER_LABELS = {
 _AUTO_SECTION_LABEL_RE = re.compile(r"^section(\s+\d+)?$", re.IGNORECASE)
 
 
-def section_display_label(label: str, content: str = "") -> str:
+def section_explicit_label(label: str) -> str:
     clean = (label or "").strip()
-    is_placeholder = clean.lower() in _PLACEHOLDER_LABELS or bool(_AUTO_SECTION_LABEL_RE.match(clean))
-    if not is_placeholder:
-        return clean
+    if clean.lower() in _PLACEHOLDER_LABELS or _AUTO_SECTION_LABEL_RE.match(clean):
+        return ""
+    return clean
+
+
+def _first_content_line(content: str) -> str:
     for line in (content or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if line.strip():
             return line.strip()
     return ""
+
+
+def section_display_label(label: str, content: str = "") -> str:
+    explicit = section_explicit_label(label)
+    if explicit:
+        return explicit
+    return _first_content_line(content)
 
 
 def _split_section_text(text: str, lines_per_slide: int = 4) -> list[str]:
@@ -58,7 +68,8 @@ def build_slides_for_song(song: Song, lines_per_slide: int = 4) -> list[Slide]:
     idx = 0
     for sec in song.sections:
         chunks = _split_section_text(sec.content, lines_per_slide=lines_per_slide)
-        label = section_display_label(sec.section_label, sec.content) or "Section"
+        explicit = section_explicit_label(sec.section_label)
+        label = explicit or _first_content_line(sec.content) or "Section"
         for chunk in chunks:
             slides.append(
                 Slide(
@@ -67,6 +78,7 @@ def build_slides_for_song(song: Song, lines_per_slide: int = 4) -> list[Slide]:
                     section_label=label,
                     section_type=sec.section_type or "custom",
                     text=chunk,
+                    section_has_label=bool(explicit),
                 )
             )
             idx += 1

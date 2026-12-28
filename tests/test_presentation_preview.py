@@ -10,13 +10,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-gpu-compositing --no-sandbox")
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QDialog, QFileDialog, QMessageBox
 
 from songbridge.config.settings import AppSettings, display_config_from_settings
 from songbridge.services.category_service import CategoryService
 from songbridge.services.song_service import SongService
 from songbridge.ui.live_preview import LiveDisplayPreview
-from songbridge.ui.pages.presentation_page import PresentationPage
+from songbridge.ui.pages.presentation_page import PresentationPage, SmoothScrollListWidget
 
 
 def _create_song(songs: SongService, title: str, content: str = "Line one\nLine two") -> int:
@@ -195,7 +197,7 @@ def test_slide_list_view_mode_and_unlabeled_fallback(qapp, db_path: Path):
     page = PresentationPage(songs, cats, settings=AppSettings())
     page.add_song_to_schedule(song_id)
     assert page.slide_list.count() == 2
-    assert page.slide_list.item(0).text() == "1. Labeled line one\nLabeled line two"
+    assert page.slide_list.item(0).text() == "1. Verse 1\nLabeled line one\nLabeled line two"
     assert page.slide_list.item(1).text() == "2. Unlabeled first line\nUnlabeled second line"
 
     page.set_slide_view_mode("labels")
@@ -207,8 +209,72 @@ def test_slide_list_view_mode_and_unlabeled_fallback(qapp, db_path: Path):
     assert page.preview.state()["section"] == "Unlabeled first line"
 
     page.set_slide_view_mode("lyrics")
-    assert page.slide_list.item(0).text() == "1. Labeled line one\nLabeled line two"
+    assert page.slide_list.item(0).text() == "1. Verse 1\nLabeled line one\nLabeled line two"
     assert page.slide_list.item(1).text() == "2. Unlabeled first line\nUnlabeled second line"
+
+
+def test_slide_list_scrolling_is_stable(qapp, db_path: Path):
+    songs = SongService(db_path)
+    cats = CategoryService(db_path)
+    sections = [
+        {"section_type": "verse", "section_label": f"Verse {i + 1}", "content": f"Line {i + 1}a\nLine {i + 1}b"}
+        for i in range(40)
+    ]
+    song_id = songs.create_song(
+        {
+            "title": "Long Slides Song",
+            "author": "Test Author",
+            "copyright": "",
+            "ccli_number": "",
+            "category_id": None,
+            "tags": "",
+            "notes": "",
+            "source_type": "manual",
+        },
+        sections,
+    )
+    page = PresentationPage(songs, cats, settings=AppSettings())
+    page.resize(1100, 500)
+    page.show()
+    page.add_song_to_schedule(song_id)
+    qapp.processEvents()
+
+    assert page.slide_list.verticalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerPixel
+    assert page.slide_list.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    scrollbar = page.slide_list.verticalScrollBar()
+    assert scrollbar.maximum() > 0
+    scrollbar.setValue(scrollbar.maximum() // 2)
+    before_value = scrollbar.value()
+    before_max = scrollbar.maximum()
+
+    page.set_slide_view_mode("labels")
+    qapp.processEvents()
+    after_value = scrollbar.value()
+    after_max = scrollbar.maximum()
+    assert after_max > 0
+    assert after_value > 0
+    assert abs(after_value / after_max - before_value / before_max) < 0.15
+
+    page.set_slide_view_mode("lyrics")
+    qapp.processEvents()
+    assert scrollbar.value() > 0
+
+    # Wheel-style scrolling is eased rather than jumping instantly.
+    assert isinstance(page.slide_list, SmoothScrollListWidget)
+    scrollbar.setValue(0)
+    page.slide_list.scroll_by_pixels(200)
+    page.slide_list.scroll_by_pixels(100)
+    assert scrollbar.value() < 300
+    QTest.qWait(260)
+    assert scrollbar.value() >= 250
+
+    # Dragging the scrollbar or changing slides cancels any active animation cleanly.
+    scrollbar.setValue(0)
+    page.slide_list.scroll_by_pixels(200)
+    page.slide_list.stop_smooth_scroll()
+    stopped_value = scrollbar.value()
+    QTest.qWait(260)
+    assert scrollbar.value() == stopped_value
 
 
 def test_preview_canvas_keeps_target_aspect_ratio_when_resized(qapp):
