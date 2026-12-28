@@ -201,6 +201,10 @@ class SettingsPage(QWidget):
         self.title_size = QSpinBox(); self.title_size.setRange(10, 200); self.title_size.setMinimumWidth(110)
         self.section_size = QSpinBox(); self.section_size.setRange(10, 200); self.section_size.setMinimumWidth(110)
         self.lyrics_size = QSpinBox(); self.lyrics_size.setRange(10, 300); self.lyrics_size.setMinimumWidth(110)
+        self.title_offset_x = QSpinBox(); self.title_offset_x.setRange(-45, 45); self.title_offset_x.setSuffix("%"); self.title_offset_x.setMinimumWidth(110)
+        self.title_offset_x.setToolTip("Move the title left (negative) or right (positive) relative to its current position, as % of target width.")
+        self.section_offset_x = QSpinBox(); self.section_offset_x.setRange(-45, 45); self.section_offset_x.setSuffix("%"); self.section_offset_x.setMinimumWidth(110)
+        self.section_offset_x.setToolTip("Move the label left (negative) or right (positive) relative to its current position, as % of target width.")
 
         self.align_combo = QComboBox()
         self.align_combo.addItems(["left", "center", "right"])
@@ -263,6 +267,7 @@ class SettingsPage(QWidget):
         title_form = new_section("Title")
         title_form.addRow("Title visible", self.show_title_check)
         title_form.addRow("Title position", self.title_position_combo)
+        title_form.addRow("Title left/right offset (%)", self.title_offset_x)
         title_form.addRow("Title font", self.title_font_combo)
         title_form.addRow("Title font size (px)", self.title_size)
         title_form.addRow("Title font color", self._color_row(self.title_color))
@@ -270,6 +275,7 @@ class SettingsPage(QWidget):
         labels_form = new_section("Labels")
         labels_form.addRow("Section label visible", self.show_section_check)
         labels_form.addRow("Section label position", self.section_position_combo)
+        labels_form.addRow("Label left/right offset (%)", self.section_offset_x)
         labels_form.addRow("Label font", self.section_font_combo)
         labels_form.addRow("Section label font size (px)", self.section_size)
         labels_form.addRow("Label font color", self._color_row(self.section_color))
@@ -329,6 +335,8 @@ class SettingsPage(QWidget):
             self.title_size,
             self.section_size,
             self.lyrics_size,
+            self.title_offset_x,
+            self.section_offset_x,
         ):
             widget.valueChanged.connect(self._update_preview)
         for widget in (self.show_title_check, self.show_section_check):
@@ -387,6 +395,8 @@ class SettingsPage(QWidget):
         self.title_size.setValue(int(s.title_font_size_px))
         self.section_size.setValue(int(s.section_font_size_px))
         self.lyrics_size.setValue(int(s.lyrics_font_size_px))
+        self.title_offset_x.setValue(int(s.title_offset_x_pct))
+        self.section_offset_x.setValue(int(s.section_offset_x_pct))
         self.align_combo.setCurrentText(s.text_align if s.text_align in {"left", "center", "right"} else "center")
         pos_idx = self.position_combo.findData(s.lyrics_position)
         self.position_combo.setCurrentIndex(pos_idx if pos_idx >= 0 else 0)
@@ -466,6 +476,8 @@ class SettingsPage(QWidget):
         s.lyrics_position = self.position_combo.currentData() or "bottom-center"
         s.title_position = self.title_position_combo.currentData() or STACK_WITH_LYRICS
         s.section_position = self.section_position_combo.currentData() or STACK_WITH_LYRICS
+        s.title_offset_x_pct = int(self.title_offset_x.value())
+        s.section_offset_x_pct = int(self.section_offset_x.value())
         s.font_family = self.font_family_combo.font_family() or "Arial, Helvetica, sans-serif"
         s.title_font_family = self.title_font_combo.font_family()
         s.section_font_family = self.section_font_combo.font_family()

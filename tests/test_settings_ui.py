@@ -152,6 +152,8 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
     page.title_font_combo.set_font_family("Georgia")
     page.section_font_combo.set_font_family("Times New Roman")
     page.font_family_edit.setText("Georgia")
+    page.title_offset_x.setValue(-10)
+    page.section_offset_x.setValue(10)
 
     assert isinstance(page.font_family_combo, QComboBox)
     assert page.font_family_combo.isEditable() is False
@@ -168,6 +170,8 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
     assert preview_cfg["font_family"] == "Georgia"
     assert preview_cfg["title_font_family"] == "Georgia"
     assert preview_cfg["section_font_family"] == "Times New Roman"
+    assert preview_cfg["title_offset_x_pct"] == -10
+    assert preview_cfg["section_offset_x_pct"] == 10
 
     # When WebEngine has finished loading, verify the rendered DOM styles too.
     if page.preview._view._loaded:
@@ -178,7 +182,9 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
             " family: document.getElementById('text').style.fontFamily,"
             " sectionColor: document.getElementById('section').style.color,"
             " sectionFamily: document.getElementById('section').style.fontFamily,"
-            " titleFamily: document.getElementById('title').style.fontFamily})",
+            " titleFamily: document.getElementById('title').style.fontFamily,"
+            " titleLeft: document.getElementById('title').style.left,"
+            " sectionLeft: document.getElementById('section').style.left})",
             result.append,
         )
         for _ in range(20):
@@ -190,6 +196,8 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
         assert '"sectionColor":"rgb(255, 0, 0)"' in result[-1]
         assert '"sectionFamily":"Times New Roman"' in result[-1]
         assert '"titleFamily":"Georgia"' in result[-1]
+        assert '"titleLeft":"-192px"' in result[-1]
+        assert '"sectionLeft":"192px"' in result[-1]
 
     # Persisted immediately, with no Save Settings click and no restart.
     saved = load_settings(target)
@@ -200,6 +208,8 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
     assert saved.font_family == "Georgia"
     assert saved.title_font_family == "Georgia"
     assert saved.section_font_family == "Times New Roman"
+    assert saved.title_offset_x_pct == -10
+    assert saved.section_offset_x_pct == 10
     assert page.current_settings().lyrics_font_size_px == 123
 
 

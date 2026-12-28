@@ -63,6 +63,8 @@ class AppSettings:
     lyrics_position: str = "bottom-center"  # top|center|bottom × left|center|right
     title_position: str = "stack"  # "stack" (with lyrics) or a 9-position value
     section_position: str = "stack"  # "stack" (with lyrics) or a 9-position value
+    title_offset_x_pct: int = 0  # negative = left, positive = right (% of target width)
+    section_offset_x_pct: int = 0  # negative = left, positive = right (% of target width)
     font_family: str = "Arial, Helvetica, sans-serif"
     title_font_family: str = ""  # empty = same as font_family
     section_font_family: str = ""  # empty = same as font_family
@@ -124,6 +126,8 @@ def load_settings(path: Path | None = None) -> AppSettings:
         data[k] = _coerce_bool(data[k], getattr(defaults, k))
     data["target_width_px"] = _clamp_int(data.get("target_width_px"), defaults.target_width_px, 320, 7680)
     data["target_height_px"] = _clamp_int(data.get("target_height_px"), defaults.target_height_px, 240, 4320)
+    for k in ("title_offset_x_pct", "section_offset_x_pct"):
+        data[k] = _clamp_int(data.get(k), getattr(defaults, k), -45, 45)
     for k in ("safe_margin_top_pct", "safe_margin_right_pct", "safe_margin_bottom_pct", "safe_margin_left_pct"):
         data[k] = _clamp_int(data.get(k), getattr(defaults, k), 0, 45)
     if data.get("text_align") not in {"left", "center", "right"}:
@@ -160,6 +164,8 @@ def display_config_from_settings(settings: AppSettings) -> dict[str, Any]:
         "lyrics_position": normalize_position(settings.lyrics_position),
         "title_position": normalize_position(settings.title_position, STACK_WITH_LYRICS, allow_stack=True),
         "section_position": normalize_position(settings.section_position, STACK_WITH_LYRICS, allow_stack=True),
+        "title_offset_x_pct": settings.title_offset_x_pct,
+        "section_offset_x_pct": settings.section_offset_x_pct,
         "font_family": settings.font_family,
         "title_font_family": settings.title_font_family,
         "section_font_family": settings.section_font_family,

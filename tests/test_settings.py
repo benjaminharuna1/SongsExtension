@@ -21,6 +21,16 @@ def test_display_config_from_settings_defaults():
     assert cfg["target_height_px"] == 1080
     assert cfg["title_font_family"] == ""
     assert cfg["section_font_family"] == ""
+    assert cfg["title_offset_x_pct"] == 0
+    assert cfg["section_offset_x_pct"] == 0
+
+
+def test_title_and_label_offsets_are_clamped(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    save_settings(AppSettings(title_offset_x_pct=100, section_offset_x_pct=-100), path)
+    loaded = load_settings(path)
+    assert loaded.title_offset_x_pct == 45
+    assert loaded.section_offset_x_pct == -45
 
 
 def test_target_resolution_is_clamped(tmp_path: Path):

@@ -70,6 +70,11 @@ DISPLAY_HTML = r"""<!doctype html>
       if (!Number.isFinite(n)) return fallback;
       return Math.max(0, Math.min(45, n));
     }
+    function signedOffsetPct(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return 0;
+      return Math.max(-45, Math.min(45, n));
+    }
     function clampInt(value, fallback, lo, hi) {
       const n = Math.round(Number(value));
       if (!Number.isFinite(n)) return fallback;
@@ -180,6 +185,12 @@ DISPLAY_HTML = r"""<!doctype html>
           + ' · margins T' + mTopPct + '% R' + mRightPct + '% B' + mBottomPct + '% L' + mLeftPct + '%';
       }
       fitStage();
+      const titleShift = stageSize.w * signedOffsetPct(cfg.title_offset_x_pct) / 100;
+      const sectionShift = stageSize.w * signedOffsetPct(cfg.section_offset_x_pct) / 100;
+      titleEl.style.position = 'relative';
+      sectionEl.style.position = 'relative';
+      titleEl.style.left = titleShift + 'px';
+      sectionEl.style.left = sectionShift + 'px';
       const titleFF = cfg.title_font_family || ff;
       const sectionFF = cfg.section_font_family || ff;
       titleEl.style.fontFamily = titleFF;
@@ -322,6 +333,8 @@ def _default_config() -> dict[str, Any]:
         "lyrics_position": "bottom-center",
         "title_position": "stack",
         "section_position": "stack",
+        "title_offset_x_pct": 0,
+        "section_offset_x_pct": 0,
         "font_family": "Arial, Helvetica, sans-serif",
         "title_font_family": "",
         "section_font_family": "",
