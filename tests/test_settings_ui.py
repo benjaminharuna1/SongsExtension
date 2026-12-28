@@ -13,7 +13,7 @@ os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea
 
-from songbridge.config.settings import display_config_from_settings, load_settings
+from songbridge.config.settings import POSITION_OPTIONS, display_config_from_settings, load_settings
 from songbridge.server.lyrics_server import LyricsServer
 from songbridge.ui.pages.settings_page import SettingsPage
 
@@ -175,3 +175,52 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
     assert saved.text_color == "#123456"
     assert saved.font_family == "Georgia"
     assert page.current_settings().lyrics_font_size_px == 123
+
+
+def test_settings_sections_and_position_option(qapp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    target = tmp_path / "settings.json"
+    monkeypatch.setattr("songbridge.config.settings.settings_path", lambda: target)
+    page = SettingsPage(server_url="http://127.0.0.1:8765/display")
+    page.show()
+    qapp.processEvents()
+
+    assert [page.section_tabs.tabText(i) for i in range(page.section_tabs.count())] == [
+        "General", "Body", "Title", "Labels"
+    ]
+    assert page.position_combo.count() == 9
+    assert [page.position_combo.itemData(i) for i in range(page.position_combo.count())] == [
+        value for _label, value in POSITION_OPTIONS
+    ]
+    assert page.position_combo.currentData() == "bottom-center"
+
+    for value in ("top-left", "top-right", "center-left", "center-center", "center-right",
+                  "bottom-left", "bottom-center", "bottom-right"):
+        page.position_combo.setCurrentIndex(page.position_combo.findData(value))
+        assert page.preview.state()["config"]["lyrics_position"] == value
+        assert load_settings(target).lyrics_position == value
+
+
+def test_title_and_label_positions_can_be_set_independently(qapp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    target = tmp_path / "settings.json"
+    monkeypatch.setattr("songbridge.config.settings.settings_path", lambda: target)
+    page = SettingsPage(server_url="http://127.0.0.1:8765/display")
+    page.show()
+    qapp.processEvents()
+
+    for combo, key in (
+        (page.title_position_combo, "title_position"),
+        (page.section_position_combo, "section_position"),
+    ):
+        assert combo.count() == 10
+        assert combo.itemData(0) == "stack"
+        assert [combo.itemData(i) for i in range(1, 10)] == [
+            value for _label, value in POSITION_OPTIONS
+        ]
+        assert combo.currentData() == "stack"
+        assert page.preview.state()["config"][key] == "stack"
+        assert load_settings(target).__getattribute__(key) == "stack"
+
+        for value in ("top-left", "center-right", "bottom-center", "stack"):
+            combo.setCurrentIndex(combo.findData(value))
+            assert page.preview.state()["config"][key] == value
+            assert getattr(load_settings(target), key) == value

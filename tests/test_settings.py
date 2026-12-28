@@ -83,6 +83,53 @@ def test_default_lines_per_slide_roundtrip_and_clamp(tmp_path: Path):
     assert load_settings(path).default_lines_per_slide == 0
 
 
+def test_lyrics_position_roundtrip_and_normalization(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    s = AppSettings(lyrics_position="top-left")
+    save_settings(s, path)
+    assert load_settings(path).lyrics_position == "top-left"
+
+    for alias, expected in (
+        ("center-right", "center-right"),
+        ("bottom right", "bottom-right"),
+        ("top_center", "top-center"),
+        ("center", "center-center"),
+        ("left", "center-left"),
+        ("right", "center-right"),
+        ("nonsense", "bottom-center"),
+    ):
+        s.lyrics_position = alias
+        save_settings(s, path)
+        assert load_settings(path).lyrics_position == expected
+
+
+def test_title_and_section_positions_roundtrip_and_normalization(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    s = AppSettings(title_position="top-center", section_position="top-left")
+    save_settings(s, path)
+    loaded = load_settings(path)
+    assert loaded.title_position == "top-center"
+    assert loaded.section_position == "top-left"
+
+    for alias, expected in (
+        ("stack", "stack"),
+        ("with lyrics", "stack"),
+        ("center-right", "center-right"),
+        ("bottom right", "bottom-right"),
+        ("top_center", "top-center"),
+        ("center", "center-center"),
+        ("left", "center-left"),
+        ("right", "center-right"),
+        ("nonsense", "stack"),
+    ):
+        s.title_position = alias
+        s.section_position = alias
+        save_settings(s, path)
+        loaded = load_settings(path)
+        assert loaded.title_position == expected
+        assert loaded.section_position == expected
+
+
 def test_settings_sync_to_lyrics_server(tmp_path: Path):
     path = tmp_path / "settings.json"
     s = AppSettings(show_title=False, show_section_label=False, lyrics_font_size_px=96, text_color="#12AB34", background_color="#000000")
@@ -97,6 +144,9 @@ def test_settings_sync_to_lyrics_server(tmp_path: Path):
     assert data["state"]["config"]["show_section_label"] is False
     assert data["state"]["config"]["lyrics_font_size_px"] == 96
     assert data["state"]["config"]["text_color"] == "#12AB34"
+    assert data["state"]["config"]["lyrics_position"] == "bottom-center"
+    assert data["state"]["config"]["title_position"] == "stack"
+    assert data["state"]["config"]["section_position"] == "stack"
     assert data["state"]["text"] == "Line 1"
     # config change must preserve current slide text
     s2 = AppSettings(**vars(loaded))

@@ -43,6 +43,9 @@ def test_main_window_applies_and_saves_setting_edits_live(qapp, tmp_path: Path, 
     sp.align_combo.setCurrentText("left")
     sp.show_title_check.setChecked(False)
     sp.bg_color.setText("#112233")
+    sp.position_combo.setCurrentIndex(sp.position_combo.findData("top-left"))
+    sp.title_position_combo.setCurrentIndex(sp.title_position_combo.findData("top-center"))
+    sp.section_position_combo.setCurrentIndex(sp.section_position_combo.findData("center-left"))
 
     server_cfg = win.lyrics_server._state["config"]
     assert server_cfg["lyrics_font_size_px"] == 115
@@ -51,7 +54,13 @@ def test_main_window_applies_and_saves_setting_edits_live(qapp, tmp_path: Path, 
     assert server_cfg["text_align"] == "left"
     assert server_cfg["show_title"] is False
     assert server_cfg["background_color"] == "#112233"
+    assert server_cfg["lyrics_position"] == "top-left"
+    assert server_cfg["title_position"] == "top-center"
+    assert server_cfg["section_position"] == "center-left"
     assert win.presentation_page.preview.state()["config"]["lyrics_font_size_px"] == 115
+    assert win.presentation_page.preview.state()["config"]["lyrics_position"] == "top-left"
+    assert win.presentation_page.preview.state()["config"]["title_position"] == "top-center"
+    assert win.presentation_page.preview.state()["config"]["section_position"] == "center-left"
 
     disk = cfg.load_settings(target)
     assert disk.lyrics_font_size_px == 115
@@ -60,6 +69,9 @@ def test_main_window_applies_and_saves_setting_edits_live(qapp, tmp_path: Path, 
     assert disk.text_align == "left"
     assert disk.show_title is False
     assert disk.background_color == "#112233"
+    assert disk.lyrics_position == "top-left"
+    assert disk.title_position == "top-center"
+    assert disk.section_position == "center-left"
 
     # Changing lines-per-slide on Presentation is not clobbered by Settings auto-save.
     win.presentation_page.lines_spin.setValue(2)

@@ -22,10 +22,11 @@ DISPLAY_HTML = r"""<!doctype html>
     body { background: transparent; }
     .stage { position:absolute; top:0; left:0; width:1920px; height:1080px; transform-origin: top left; }
     .wrap { position:absolute; inset:0; display:flex; align-items:flex-end; justify-content:center; padding:0; box-sizing:border-box; }
-    .card { width:100%; min-width:0; box-sizing:border-box; transform-origin: center bottom; }
-    .title { margin-bottom:0; text-shadow:0 2px 8px rgba(0,0,0,0.85); overflow-wrap:anywhere; }
-    .section { margin-bottom:0; text-shadow:0 2px 6px rgba(0,0,0,0.85); overflow-wrap:anywhere; }
-    .text { white-space:pre-wrap; font-weight:700; text-shadow:0 3px 14px rgba(0,0,0,0.95); line-height:1.25; overflow-wrap:anywhere; }
+    .slot { position:absolute; display:flex; align-items:flex-end; justify-content:center; padding:0; overflow:hidden; box-sizing:border-box; }
+    .card { max-width:100%; min-width:0; box-sizing:border-box; transform-origin: center bottom; }
+    .title { max-width:100%; margin-bottom:0; text-shadow:0 2px 8px rgba(0,0,0,0.85); overflow-wrap:anywhere; }
+    .section { max-width:100%; margin-bottom:0; text-shadow:0 2px 6px rgba(0,0,0,0.85); overflow-wrap:anywhere; }
+    .text { max-width:100%; white-space:pre-wrap; font-weight:700; text-shadow:0 3px 14px rgba(0,0,0,0.95); line-height:1.25; overflow-wrap:anywhere; }
     .safe-guide { position:absolute; display:none; border:1px dashed rgba(125,160,220,0.85); box-sizing:border-box; pointer-events:none; }
     .preview-info { position:absolute; display:none; top:6px; left:8px; padding:2px 6px; border-radius:4px; background:rgba(22,23,27,0.82); color:#c9ccd4; font:12px/1.4 Arial, Helvetica, sans-serif; pointer-events:none; z-index:10; }
   </style>
@@ -41,6 +42,8 @@ DISPLAY_HTML = r"""<!doctype html>
 <body>
   <div class="stage" id="stage">
     <div class="safe-guide" id="safe-guide"></div>
+    <div class="slot" id="title-slot"></div>
+    <div class="slot" id="section-slot"></div>
     <div class="wrap" id="wrap">
       <div class="card" id="card">
         <div id="title" class="title"></div>
@@ -54,6 +57,8 @@ DISPLAY_HTML = r"""<!doctype html>
     const titleEl = document.getElementById('title');
     const sectionEl = document.getElementById('section');
     const textEl = document.getElementById('text');
+    const titleSlotEl = document.getElementById('title-slot');
+    const sectionSlotEl = document.getElementById('section-slot');
     const cardEl = document.getElementById('card');
     const wrapEl = document.getElementById('wrap');
     const stageEl = document.getElementById('stage');
@@ -86,11 +91,61 @@ DISPLAY_HTML = r"""<!doctype html>
       }
       return !!value;
     }
+    function resolvePosition(value, fallback) {
+      const posAliases = {
+        top: 'top-center', center: 'center-center', bottom: 'bottom-center',
+        left: 'center-left', right: 'center-right'
+      };
+      const raw = String(value || fallback || '').trim().toLowerCase().replace(/_/g, '-').replace(/ /g, '-');
+      return posAliases[raw] || raw;
+    }
+    function positionParts(pos) {
+      const parts = pos.split('-');
+      const v = ['top', 'center', 'bottom'].includes(parts[0]) ? parts[0] : 'bottom';
+      const h = ['left', 'center', 'right'].includes(parts[1]) ? parts[1] : 'center';
+      return {
+        align: v === 'top' ? 'flex-start' : v === 'center' ? 'center' : 'flex-end',
+        justify: h === 'left' ? 'flex-start' : h === 'right' ? 'flex-end' : 'center',
+        origin: h + ' ' + v
+      };
+    }
+    function applySlotBox(slotEl, mTop, mRight, mBottom, mLeft, innerPadV, innerPadH) {
+      slotEl.style.top = mTop + 'px';
+      slotEl.style.right = mRight + 'px';
+      slotEl.style.bottom = mBottom + 'px';
+      slotEl.style.left = mLeft + 'px';
+      slotEl.style.paddingTop = innerPadV + 'px';
+      slotEl.style.paddingRight = innerPadH + 'px';
+      slotEl.style.paddingBottom = innerPadV + 'px';
+      slotEl.style.paddingLeft = innerPadH + 'px';
+    }
     function applyConfig(cfg) {
       cfg = cfg || {};
       const ff = cfg.font_family || 'Arial, Helvetica, sans-serif';
+      const align = cfg.text_align || 'center';
       document.body.style.background = cfg.background_color || 'transparent';
-      cardEl.style.textAlign = cfg.text_align || 'center';
+      cardEl.style.textAlign = align;
+      titleEl.style.textAlign = align;
+      sectionEl.style.textAlign = align;
+      textEl.style.textAlign = align;
+      const bodyParts = positionParts(resolvePosition(cfg.lyrics_position, 'bottom-center'));
+      wrapEl.style.alignItems = bodyParts.align;
+      wrapEl.style.justifyContent = bodyParts.justify;
+      cardEl.style.transformOrigin = bodyParts.origin;
+      const titlePos = resolvePosition(cfg.title_position, 'stack');
+      if (titlePos !== 'stack') {
+        const tp = positionParts(titlePos);
+        titleSlotEl.style.alignItems = tp.align;
+        titleSlotEl.style.justifyContent = tp.justify;
+        titleEl.style.transformOrigin = tp.origin;
+      }
+      const sectionPos = resolvePosition(cfg.section_position, 'stack');
+      if (sectionPos !== 'stack') {
+        const sp = positionParts(sectionPos);
+        sectionSlotEl.style.alignItems = sp.align;
+        sectionSlotEl.style.justifyContent = sp.justify;
+        sectionEl.style.transformOrigin = sp.origin;
+      }
       stageSize.w = clampInt(cfg.target_width_px, 1920, 320, 7680);
       stageSize.h = clampInt(cfg.target_height_px, 1080, 240, 4320);
       stageEl.style.width = stageSize.w + 'px';
@@ -114,6 +169,8 @@ DISPLAY_HTML = r"""<!doctype html>
       cardEl.style.paddingBottom = innerPadV + 'px';
       cardEl.style.paddingLeft = innerPadH + 'px';
       cardEl.style.paddingRight = innerPadH + 'px';
+      applySlotBox(titleSlotEl, mTop, mRight, mBottom, mLeft, innerPadV, innerPadH);
+      applySlotBox(sectionSlotEl, mTop, mRight, mBottom, mLeft, innerPadV, innerPadH);
       guideEl.style.top = mTop + 'px';
       guideEl.style.right = mRight + 'px';
       guideEl.style.bottom = mBottom + 'px';
@@ -122,8 +179,6 @@ DISPLAY_HTML = r"""<!doctype html>
         previewInfoEl.textContent = stageSize.w + '×' + stageSize.h
           + ' · margins T' + mTopPct + '% R' + mRightPct + '% B' + mBottomPct + '% L' + mLeftPct + '%';
       }
-      titleEl.style.marginBottom = (stageSize.h * 0.008) + 'px';
-      sectionEl.style.marginBottom = (stageSize.h * 0.012) + 'px';
       fitStage();
       titleEl.style.fontFamily = ff;
       sectionEl.style.fontFamily = ff;
@@ -152,6 +207,37 @@ DISPLAY_HTML = r"""<!doctype html>
       if (scale < 0.999) {
         cardEl.style.transform = 'scale(' + scale + ')';
       }
+      fitDetached(titleEl, titleSlotEl);
+      fitDetached(sectionEl, sectionSlotEl);
+    }
+    function fitDetached(el, slotEl) {
+      if (el.parentElement !== slotEl) return;
+      el.style.transform = '';
+      const slotStyle = window.getComputedStyle(slotEl);
+      const padLeft = parseFloat(slotStyle.paddingLeft || '0') || 0;
+      const padRight = parseFloat(slotStyle.paddingRight || '0') || 0;
+      const padTop = parseFloat(slotStyle.paddingTop || '0') || 0;
+      const padBottom = parseFloat(slotStyle.paddingBottom || '0') || 0;
+      const availW = slotEl.clientWidth - padLeft - padRight;
+      const availH = slotEl.clientHeight - padTop - padBottom;
+      if (availW <= 0 || availH <= 0) return;
+      const elW = el.offsetWidth || availW;
+      const elH = el.offsetHeight || 0;
+      if (elH <= 0) return;
+      const scale = Math.min(1, availW / elW, availH / elH);
+      if (scale < 0.999) el.style.transform = 'scale(' + scale + ')';
+    }
+    function placeElement(el, slotEl, pos, beforeEl, stackedMargin) {
+      if (pos === 'stack') {
+        if (el.parentElement !== cardEl || el.nextElementSibling !== beforeEl) {
+          cardEl.insertBefore(el, beforeEl && beforeEl.parentElement === cardEl ? beforeEl : null);
+        }
+        el.style.marginBottom = stackedMargin + 'px';
+        el.style.transformOrigin = '';
+      } else {
+        if (el.parentElement !== slotEl) slotEl.appendChild(el);
+        el.style.marginBottom = '0px';
+      }
     }
     function render(payload) {
       payload = payload || {};
@@ -167,6 +253,10 @@ DISPLAY_HTML = r"""<!doctype html>
       titleEl.style.display = (text && showTitle && titleEl.textContent) ? 'block' : 'none';
       sectionEl.style.display = (text && showSection && sectionEl.textContent) ? 'block' : 'none';
       textEl.style.display = text ? 'block' : 'none';
+      const titlePos = resolvePosition(cfg.title_position, 'stack');
+      const sectionPos = resolvePosition(cfg.section_position, 'stack');
+      placeElement(sectionEl, sectionSlotEl, sectionPos, textEl, stageSize.h * 0.012);
+      placeElement(titleEl, titleSlotEl, titlePos, sectionPos === 'stack' ? sectionEl : textEl, stageSize.h * 0.008);
       fitContent();
     }
     const initial = {{ initial_state | tojson }};
@@ -227,6 +317,9 @@ def _default_config() -> dict[str, Any]:
         "section_color": "#DDDDDD",
         "background_color": "transparent",
         "text_align": "center",
+        "lyrics_position": "bottom-center",
+        "title_position": "stack",
+        "section_position": "stack",
         "font_family": "Arial, Helvetica, sans-serif",
         "target_width_px": 1920,
         "target_height_px": 1080,

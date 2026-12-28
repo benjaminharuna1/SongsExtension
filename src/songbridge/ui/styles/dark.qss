@@ -109,3 +109,25 @@ QLabel[statLabel="true"] {
 }
 QSplitter::handle { background: #2d2f36; }
 QScrollArea { border: none; }
+QTabWidget::pane {
+    border: 1px solid #33363f;
+    border-radius: 8px;
+    background: #1e1f24;
+    top: -1px;
+}
+QTabBar::tab {
+    background: #272930;
+    color: #b9bcc5;
+    border: 1px solid #33363f;
+    border-bottom: none;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    padding: 8px 16px;
+    margin-right: 2px;
+}
+QTabBar::tab:selected {
+    background: #2f6fed;
+    color: #ffffff;
+    font-weight: 600;
+}
+QTabBar::tab:hover:!selected { background: #33363f; }

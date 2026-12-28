@@ -15,11 +15,12 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from songbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
+from songbridge.config.settings import POSITION_OPTIONS, STACK_WITH_LYRICS, AppSettings, display_config_from_settings, load_settings, save_settings
 from songbridge.ui.live_preview import LiveDisplayPreview
 
 DEMO_PAYLOAD = {
@@ -71,12 +72,23 @@ class SettingsPage(QWidget):
         content_layout.setContentsMargins(0, 0, 10, 0)
         content_layout.setSpacing(12)
 
-        form = QFormLayout()
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form.setHorizontalSpacing(12)
-        form.setVerticalSpacing(8)
+        # Grouped tabs keep the many settings easy to navigate while the preview
+        # stays visible on the right across every section.
+        self.section_tabs = QTabWidget()
+        self.section_tabs.setObjectName("SettingsSections")
+        content_layout.addWidget(self.section_tabs, 1)
+
+        def new_section(name: str) -> QFormLayout:
+            panel = QWidget()
+            form = QFormLayout(panel)
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
+            form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            form.setHorizontalSpacing(12)
+            form.setVerticalSpacing(8)
+            form.setContentsMargins(6, 10, 6, 6)
+            self.section_tabs.addTab(panel, name)
+            return form
 
         self.host_edit = QLineEdit()
         self.host_edit.setMinimumWidth(280)
@@ -129,6 +141,31 @@ class SettingsPage(QWidget):
         self.align_combo.addItems(["left", "center", "right"])
         self.align_combo.setMinimumWidth(140)
 
+        self.position_combo = QComboBox()
+        for label, value in POSITION_OPTIONS:
+            self.position_combo.addItem(label, value)
+        self.position_combo.setMinimumWidth(140)
+        self.position_combo.setToolTip(
+            "Where the lyrics block sits on screen (top/center/bottom × left/center/right), "
+            "within the safe margins."
+        )
+
+        def position_picker(tooltip: str) -> QComboBox:
+            combo = QComboBox()
+            combo.addItem("Stack with lyrics", STACK_WITH_LYRICS)
+            for label, value in POSITION_OPTIONS:
+                combo.addItem(label, value)
+            combo.setMinimumWidth(160)
+            combo.setToolTip(tooltip)
+            return combo
+
+        self.title_position_combo = position_picker(
+            "Position the song title independently on screen, or keep it stacked above the lyrics."
+        )
+        self.section_position_combo = position_picker(
+            "Position the section label independently on screen, or keep it stacked with the lyrics."
+        )
+
         self.font_family_edit = QLineEdit()
         self.font_family_edit.setMinimumWidth(220)
         self.text_color = QLineEdit()
@@ -136,30 +173,38 @@ class SettingsPage(QWidget):
         self.section_color = QLineEdit()
         self.bg_color = QLineEdit()
 
-        form.addRow("Server host", self.host_edit)
-        form.addRow("Server port", self.port_spin)
-        form.addRow("Current vMix Browser URL", url_wrap)
-        form.addRow("", self.pending_url_label)
-        form.addRow("Title visible", self.show_title_check)
-        form.addRow("Section label visible", self.show_section_check)
-        form.addRow("Target resolution (px)", target_wrap)
-        form.addRow("Safe margin top (% of height)", self.margin_top)
-        form.addRow("Safe margin right (% of width)", self.margin_right)
-        form.addRow("Safe margin bottom (% of height)", self.margin_bottom)
-        form.addRow("Safe margin left (% of width)", self.margin_left)
-        form.addRow("Title font size (px)", self.title_size)
-        form.addRow("Section label font size (px)", self.section_size)
-        form.addRow("Lyrics font size (px)", self.lyrics_size)
-        form.addRow("Text alignment", self.align_combo)
-        form.addRow("Font family (CSS)", self.font_family_edit)
-        form.addRow("Lyrics color", self._color_row(self.text_color))
-        form.addRow("Title color", self._color_row(self.title_color))
-        form.addRow("Section label color", self._color_row(self.section_color))
-        form.addRow("Background color", self._color_row(self.bg_color, allow_transparent=True))
+        general_form = new_section("General")
+        general_form.addRow("Server host", self.host_edit)
+        general_form.addRow("Server port", self.port_spin)
+        general_form.addRow("Current vMix Browser URL", url_wrap)
+        general_form.addRow("", self.pending_url_label)
+        general_form.addRow("Target resolution (px)", target_wrap)
+        general_form.addRow("Safe margin top (% of height)", self.margin_top)
+        general_form.addRow("Safe margin right (% of width)", self.margin_right)
+        general_form.addRow("Safe margin bottom (% of height)", self.margin_bottom)
+        general_form.addRow("Safe margin left (% of width)", self.margin_left)
+        general_form.addRow("Background color", self._color_row(self.bg_color, allow_transparent=True))
 
-        content_layout.addLayout(form)
+        body_form = new_section("Body")
+        body_form.addRow("Lyrics position", self.position_combo)
+        body_form.addRow("Lyrics font size (px)", self.lyrics_size)
+        body_form.addRow("Text alignment", self.align_combo)
+        body_form.addRow("Font family (CSS)", self.font_family_edit)
+        body_form.addRow("Lyrics color", self._color_row(self.text_color))
 
-        hint = QLabel("Tip: set Background color to 'transparent' for vMix overlay. The display renders at the target resolution (scaled to fit the browser window), and safe margins are percentages of that target size. Every change is applied live to the preview and vMix output and saved automatically — no restart needed for display settings. Only server host/port changes take effect after restarting the app.")
+        title_form = new_section("Title")
+        title_form.addRow("Title visible", self.show_title_check)
+        title_form.addRow("Title position", self.title_position_combo)
+        title_form.addRow("Title font size (px)", self.title_size)
+        title_form.addRow("Title color", self._color_row(self.title_color))
+
+        labels_form = new_section("Labels")
+        labels_form.addRow("Section label visible", self.show_section_check)
+        labels_form.addRow("Section label position", self.section_position_combo)
+        labels_form.addRow("Section label font size (px)", self.section_size)
+        labels_form.addRow("Section label color", self._color_row(self.section_color))
+
+        hint = QLabel("Use the General, Body, Title, and Labels tabs to jump between settings. Set Background color to 'transparent' for vMix overlay; Lyrics position places the whole lyrics block within the safe margins, while Title and Section label can stay stacked with the lyrics or be placed independently. Every change is applied live to the preview and vMix output and saved automatically — no restart needed for display settings. Only server host/port changes take effect after restarting the app.")
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         content_layout.addWidget(hint)
@@ -219,6 +264,9 @@ class SettingsPage(QWidget):
         for widget in (self.show_title_check, self.show_section_check):
             widget.toggled.connect(self._update_preview)
         self.align_combo.currentTextChanged.connect(self._update_preview)
+        self.position_combo.currentIndexChanged.connect(self._update_preview)
+        self.title_position_combo.currentIndexChanged.connect(self._update_preview)
+        self.section_position_combo.currentIndexChanged.connect(self._update_preview)
         for widget in (self.font_family_edit, self.text_color, self.title_color, self.section_color, self.bg_color):
             widget.textChanged.connect(self._update_preview)
         self._update_preview(persist=False)
@@ -268,6 +316,12 @@ class SettingsPage(QWidget):
         self.section_size.setValue(int(s.section_font_size_px))
         self.lyrics_size.setValue(int(s.lyrics_font_size_px))
         self.align_combo.setCurrentText(s.text_align if s.text_align in {"left", "center", "right"} else "center")
+        pos_idx = self.position_combo.findData(s.lyrics_position)
+        self.position_combo.setCurrentIndex(pos_idx if pos_idx >= 0 else 0)
+        title_idx = self.title_position_combo.findData(s.title_position)
+        self.title_position_combo.setCurrentIndex(title_idx if title_idx >= 0 else 0)
+        section_idx = self.section_position_combo.findData(s.section_position)
+        self.section_position_combo.setCurrentIndex(section_idx if section_idx >= 0 else 0)
         self.font_family_edit.setText(s.font_family)
         self.text_color.setText(s.text_color)
         self.title_color.setText(s.title_color)
@@ -335,6 +389,9 @@ class SettingsPage(QWidget):
         s.section_font_size_px = int(self.section_size.value())
         s.lyrics_font_size_px = int(self.lyrics_size.value())
         s.text_align = self.align_combo.currentText() if self.align_combo.currentText() in {"left", "center", "right"} else "center"
+        s.lyrics_position = self.position_combo.currentData() or "bottom-center"
+        s.title_position = self.title_position_combo.currentData() or STACK_WITH_LYRICS
+        s.section_position = self.section_position_combo.currentData() or STACK_WITH_LYRICS
         s.font_family = self.font_family_edit.text().strip() or "Arial, Helvetica, sans-serif"
         s.text_color = self.text_color.text().strip() or "#FFFFFF"
         s.title_color = self.title_color.text().strip() or "#F5F5F5"
