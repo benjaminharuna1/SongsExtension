@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from songbridge.models.song import Song, SongSection
 from songbridge.services.category_service import CategoryService
+from songbridge.services.display_preference_service import lines_options
 from songbridge.services.lyrics_parser import PLACEHOLDER_LABEL, SECTION_LABELS, parse_quick_lyrics, sections_to_quick_text
 
 
@@ -205,6 +206,7 @@ class SongEditorDialog(QDialog):
         category_service: CategoryService,
         song: Song | None = None,
         parent: QWidget | None = None,
+        initial_lines_per_slide: int | None = None,
     ) -> None:
         super().__init__(parent)
         self.category_service = category_service
@@ -234,6 +236,15 @@ class SongEditorDialog(QDialog):
         self.tags_edit.setPlaceholderText("Comma-separated tags (e.g. hymn, worship, christmas)")
         self.notes_edit = QPlainTextEdit()
         self.notes_edit.setMaximumHeight(70)
+        self.lines_combo = QComboBox()
+        self.lines_combo.setToolTip(
+            "Display-only setting: how many lines of each section appear on a slide. "
+            "0 shows all lines at once. Lyrics in the database are not changed."
+        )
+        for label, lines in lines_options():
+            self.lines_combo.addItem(label, lines)
+        idx = 0 if initial_lines_per_slide is None else self.lines_combo.findData(int(initial_lines_per_slide))
+        self.lines_combo.setCurrentIndex(idx if idx >= 0 else 0)
 
         self._load_categories()
         form.addRow("Title *", self.title_edit)
@@ -243,6 +254,7 @@ class SongEditorDialog(QDialog):
         form.addRow("Category", self.category_combo)
         form.addRow("Tags", self.tags_edit)
         form.addRow("Notes", self.notes_edit)
+        form.addRow("Lines / slide", self.lines_combo)
         root.addLayout(form)
 
         self.tabs = QTabWidget()
@@ -436,4 +448,6 @@ class SongEditorDialog(QDialog):
             "notes": self.notes_edit.toPlainText().strip(),
             "source_type": "manual" if not self.song else self.song.source_type,
         }
-        return {"data": data, "sections": sections}
+        lines_value = self.lines_combo.currentData()
+        display_lines = None if lines_value is None else int(lines_value)
+        return {"data": data, "sections": sections, "display_lines_per_slide": display_lines}

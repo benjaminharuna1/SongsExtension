@@ -21,6 +21,7 @@ from songbridge.config.settings import AppSettings, display_config_from_settings
 from songbridge.db.migrations import migrate
 from songbridge.server.lyrics_server import LyricsServer
 from songbridge.services.category_service import CategoryService
+from songbridge.services.display_preference_service import DisplayPreferenceService
 from songbridge.services.song_service import SongService
 from songbridge.ui.pages.categories_page import CategoriesPage
 from songbridge.ui.pages.import_page import ImportPage
@@ -41,6 +42,7 @@ class MainWindow(QMainWindow):
         logger.info("Loaded settings (server %s:%s)", self.settings.server_host, self.settings.server_port)
         self.song_service = SongService(db_path)
         self.category_service = CategoryService(db_path)
+        self.display_pref_service = DisplayPreferenceService(db_path)
         self.lyrics_server = LyricsServer(host=self.settings.server_host, port=self.settings.server_port)
         self.lyrics_server.set_config(display_config_from_settings(self.settings))
         try:
@@ -72,10 +74,18 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
 
-        self.library_page = SongLibraryPage(self.song_service, self.category_service)
+        self.library_page = SongLibraryPage(
+            self.song_service, self.category_service, display_preference_service=self.display_pref_service
+        )
         self.import_page = ImportPage(db_path)
         self.categories_page = CategoriesPage(self.category_service, song_service=self.song_service)
-        self.presentation_page = PresentationPage(self.song_service, self.category_service, server_url=self.lyrics_server.url, settings=self.settings)
+        self.presentation_page = PresentationPage(
+            self.song_service,
+            self.category_service,
+            server_url=self.lyrics_server.url,
+            settings=self.settings,
+            display_preference_service=self.display_pref_service,
+        )
         self.settings_page = SettingsPage(server_url=self.lyrics_server.url)
 
         self.pages = [
@@ -124,6 +134,7 @@ class MainWindow(QMainWindow):
         self.presentation_page.live_cleared.connect(self.lyrics_server.clear)
         self.settings_page.settings_changed.connect(self._apply_live_settings)
         self.settings_page.settings_saved.connect(self._apply_settings)
+        self.presentation_page.default_lines_changed.connect(self._persist_default_lines)
 
         presentation_index = next(i for i, (label, _page) in enumerate(self.pages) if label == "Presentation")
         self.switch_page(presentation_index)
@@ -138,6 +149,17 @@ class MainWindow(QMainWindow):
         count = self.presentation_page.schedule_count()
         logger.info("Added song '%s' (id=%s) to schedule; schedule has %s song(s)", title, song_id, count)
         self.status.showMessage(f"Added '{title}' to schedule ({count} song(s)) | DB: {self.db_path}")
+
+    def _persist_default_lines(self, value: int) -> None:
+        # Save only the default line count so unsaved live display edits stay unsaved.
+        default = int(value)
+        latest = load_settings()
+        if latest.default_lines_per_slide == default:
+            return
+        latest.default_lines_per_slide = default
+        save_settings(latest)
+        self.settings.default_lines_per_slide = default
+        logger.info("Default lines per slide set to %s", default)
 
     def _apply_display_settings(self, settings: AppSettings) -> None:
         self.lyrics_server.set_config(display_config_from_settings(settings))

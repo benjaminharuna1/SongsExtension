@@ -68,3 +68,29 @@ def test_section_without_label_uses_first_line_as_label():
     )
     assert [slide.section_label for slide in chunked] == ["One", "One", "One"]
     assert [slide.text for slide in chunked] == ["One", "Two", "Three"]
+
+
+def test_build_slides_zero_shows_all_lines_of_each_section():
+    song = _song([
+        ("verse", "Verse 1", "V1\nV2\nV3\nV4\nV5"),
+        ("chorus", "Chorus", "C1\nC2\nC3"),
+    ])
+    slides = build_slides_for_song(song, lines_per_slide=0)
+    assert len(slides) == 2
+    assert slides[0].section_label == "Verse 1"
+    assert slides[0].text == "V1\nV2\nV3\nV4\nV5"
+    assert slides[1].section_label == "Chorus"
+    assert slides[1].text == "C1\nC2\nC3"
+
+
+def test_build_slides_zero_ignores_blank_lines_within_section():
+    song = _song([("verse", "Verse 1", "A1\n\nA2\nA3")])
+    slides = build_slides_for_song(song, lines_per_slide=0)
+    assert len(slides) == 1
+    assert slides[0].text == "A1\nA2\nA3"
+
+
+def test_build_slides_two_and_three_lines_break_sections_into_subsections():
+    song = _song([("verse", "Verse 1", "L1\nL2\nL3\nL4\nL5")])
+    assert [s.text for s in build_slides_for_song(song, lines_per_slide=2)] == ["L1\nL2", "L3\nL4", "L5"]
+    assert [s.text for s in build_slides_for_song(song, lines_per_slide=3)] == ["L1\nL2\nL3", "L4\nL5"]

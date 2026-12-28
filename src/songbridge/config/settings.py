@@ -23,6 +23,7 @@ class AppSettings:
     title_font_size_px: int = 42
     section_font_size_px: int = 28
     lyrics_font_size_px: int = 64
+    default_lines_per_slide: int = 4  # 0 = all lines of a section at once
     text_color: str = "#FFFFFF"
     title_color: str = "#F5F5F5"
     section_color: str = "#DDDDDD"
@@ -82,6 +83,7 @@ def load_settings(path: Path | None = None) -> AppSettings:
     data["title_font_size_px"] = _clamp_int(data.get("title_font_size_px"), defaults.title_font_size_px, 10, 200)
     data["section_font_size_px"] = _clamp_int(data.get("section_font_size_px"), defaults.section_font_size_px, 10, 200)
     data["lyrics_font_size_px"] = _clamp_int(data.get("lyrics_font_size_px"), defaults.lyrics_font_size_px, 10, 300)
+    data["default_lines_per_slide"] = _clamp_int(data.get("default_lines_per_slide"), defaults.default_lines_per_slide, 0, 12)
     for k in ("show_title", "show_section_label"):
         data[k] = _coerce_bool(data[k], getattr(defaults, k))
     data["target_width_px"] = _clamp_int(data.get("target_width_px"), defaults.target_width_px, 320, 7680)

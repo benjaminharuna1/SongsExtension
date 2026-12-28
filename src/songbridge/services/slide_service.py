@@ -54,7 +54,14 @@ def _split_section_text(text: str, lines_per_slide: int = 4) -> list[str]:
         return ["" ]
 
     chunks: list[str] = []
-    max_lines = max(1, int(lines_per_slide))
+    try:
+        max_lines = int(lines_per_slide)
+    except (TypeError, ValueError):
+        max_lines = 4
+    if max_lines <= 0:
+        # 0 means show all lines of this section at once; blank lines are spacing only.
+        combined = "\n".join(line for block in blocks for line in block).strip()
+        return [combined] if combined else [""]
     for block in blocks:
         for i in range(0, len(block), max_lines):
             chunk = "\n".join(block[i:i + max_lines]).strip()

@@ -68,6 +68,21 @@ def test_save_and_load_settings_roundtrip(tmp_path: Path):
     assert loaded.safe_margin_left_pct == 11
 
 
+def test_default_lines_per_slide_roundtrip_and_clamp(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    s = AppSettings(default_lines_per_slide=0)
+    save_settings(s, path)
+    assert load_settings(path).default_lines_per_slide == 0
+
+    s.default_lines_per_slide = 99
+    save_settings(s, path)
+    assert load_settings(path).default_lines_per_slide == 12
+
+    s.default_lines_per_slide = -3
+    save_settings(s, path)
+    assert load_settings(path).default_lines_per_slide == 0
+
+
 def test_settings_sync_to_lyrics_server(tmp_path: Path):
     path = tmp_path / "settings.json"
     s = AppSettings(show_title=False, show_section_label=False, lyrics_font_size_px=96, text_color="#12AB34", background_color="#000000")

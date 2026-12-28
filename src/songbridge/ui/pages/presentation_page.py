@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from songbridge.config.settings import AppSettings, display_config_from_settings
 from songbridge.models.slide import Slide
 from songbridge.services.category_service import CategoryService
+from songbridge.services.display_preference_service import DisplayPreferenceService, lines_options, lines_option_label
 from songbridge.services.schedule_file import load_schedule_file as read_schedule_file
 from songbridge.services.schedule_file import save_schedule_file as write_schedule_file
 from songbridge.services.slide_service import build_slides_for_song, section_display_label, section_explicit_label
@@ -91,11 +92,21 @@ class SmoothScrollListWidget(QListWidget):
 class PresentationPage(QWidget):
     live_state_changed = Signal(dict)
     live_cleared = Signal()
+    default_lines_changed = Signal(int)
 
-    def __init__(self, song_service: SongService, category_service: CategoryService, server_url: str = "", parent: QWidget | None = None, settings: AppSettings | None = None) -> None:
+    def __init__(
+        self,
+        song_service: SongService,
+        category_service: CategoryService,
+        server_url: str = "",
+        parent: QWidget | None = None,
+        settings: AppSettings | None = None,
+        display_preference_service: DisplayPreferenceService | None = None,
+    ) -> None:
         super().__init__(parent)
         self.song_service = song_service
         self.category_service = category_service
+        self.display_pref_service = display_preference_service or DisplayPreferenceService(song_service.db_path)
         self._server_url = server_url
         self._settings = settings or AppSettings()
         self._current_song_id: int | None = None
@@ -204,11 +215,18 @@ class PresentationPage(QWidget):
         right_l.setSpacing(8)
 
         controls = QHBoxLayout()
-        controls.addWidget(QLabel("Lines/slide:"))
+        controls.addWidget(QLabel("Lines/slide (default):"))
         self.lines_spin = QSpinBox()
-        self.lines_spin.setRange(1, 12)
-        self.lines_spin.setValue(4)
-        self.lines_spin.valueChanged.connect(self._rebuild_slides)
+        self.lines_spin.setRange(0, 12)
+        self.lines_spin.setSpecialValueText("0 (All)")
+        self.lines_spin.setToolTip(
+            "Default lines shown per slide for songs without a per-song setting. "
+            "0 shows all lines of each section at once."
+        )
+        self.lines_spin.blockSignals(True)
+        self.lines_spin.setValue(int(self._settings.default_lines_per_slide))
+        self.lines_spin.blockSignals(False)
+        self.lines_spin.valueChanged.connect(self._on_default_lines_changed)
         controls.addWidget(self.lines_spin)
         controls.addStretch(1)
         self.prev_btn = QPushButton("Previous")
@@ -223,6 +241,30 @@ class PresentationPage(QWidget):
         controls.addWidget(self.next_btn)
         controls.addWidget(self.black_btn)
         right_l.addLayout(controls)
+
+        song_display_row = QHBoxLayout()
+        song_display_row.setSpacing(6)
+        song_display_row.addWidget(QLabel("For this song:"))
+        self.song_lines_combo = QComboBox()
+        self.song_lines_combo.setToolTip(
+            "Display-only line count for the selected song. 0 shows all lines of each section at once; "
+            "song lyrics and sections are never changed."
+        )
+        self._populate_song_lines_combo()
+        self.song_lines_combo.currentIndexChanged.connect(self._on_song_lines_combo_changed)
+        song_display_row.addWidget(self.song_lines_combo, 1)
+        self.song_lines_save_btn = QPushButton("Save Display")
+        self.song_lines_save_btn.setProperty("secondary", True)
+        self.song_lines_save_btn.setToolTip("Save this display setting for the selected song.")
+        self.song_lines_save_btn.setEnabled(False)
+        self.song_lines_save_btn.clicked.connect(self.save_song_display_setting)
+        song_display_row.addWidget(self.song_lines_save_btn)
+        right_l.addLayout(song_display_row)
+
+        self.display_hint = QLabel("")
+        self.display_hint.setObjectName("Muted")
+        self.display_hint.setWordWrap(True)
+        right_l.addWidget(self.display_hint)
 
         self.current_meta = QLabel("Schedule is empty")
         self.current_meta.setObjectName("Muted")
@@ -259,6 +301,77 @@ class PresentationPage(QWidget):
 
     def refresh(self) -> None:
         self._refresh_schedule_list()
+
+    @staticmethod
+    def _lines_option_label(lines: int | None, default: int) -> str:
+        return lines_option_label(lines, default)
+
+    def _populate_song_lines_combo(self) -> None:
+        default = int(self.lines_spin.value())
+        current = self.song_lines_combo.currentData()
+        self.song_lines_combo.blockSignals(True)
+        self.song_lines_combo.clear()
+        for label, lines in lines_options(default):
+            self.song_lines_combo.addItem(label, lines)
+        idx = 0 if current is None else self.song_lines_combo.findData(int(current))
+        self.song_lines_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.song_lines_combo.blockSignals(False)
+
+    def _load_song_lines_for_current(self) -> None:
+        has_song = self._current_song_id is not None
+        self.song_lines_combo.setEnabled(has_song)
+        if not has_song:
+            self.song_lines_combo.blockSignals(True)
+            self.song_lines_combo.setCurrentIndex(0)
+            self.song_lines_combo.blockSignals(False)
+            self.song_lines_save_btn.setEnabled(False)
+            self.display_hint.setText("")
+            return
+        override = self.display_pref_service.get_lines_per_slide(self._current_song_id)
+        self.song_lines_combo.blockSignals(True)
+        idx = 0 if override is None else self.song_lines_combo.findData(int(override))
+        self.song_lines_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.song_lines_combo.blockSignals(False)
+        self.song_lines_save_btn.setEnabled(False)
+        song = self.song_service.get_song(self._current_song_id)
+        title = song.title if song else "this song"
+        label = self._lines_option_label(override, int(self.lines_spin.value()))
+        self.display_hint.setText(f"'{title}' display: {label} (lyrics unchanged).")
+
+    def _combo_lines_override(self) -> int | None:
+        value = self.song_lines_combo.currentData()
+        return None if value is None else int(value)
+
+    def _selected_lines_per_slide(self) -> int:
+        override = self._combo_lines_override()
+        return int(self.lines_spin.value()) if override is None else override
+
+    def _update_song_lines_save_state(self) -> None:
+        if not self._current_song_id:
+            self.song_lines_save_btn.setEnabled(False)
+            return
+        saved = self.display_pref_service.get_lines_per_slide(self._current_song_id)
+        self.song_lines_save_btn.setEnabled(self._combo_lines_override() != saved)
+
+    def _on_default_lines_changed(self, value: int) -> None:
+        self.default_lines_changed.emit(int(value))
+        self._populate_song_lines_combo()
+        if self._combo_lines_override() is None:
+            self._rebuild_slides()
+        else:
+            self._update_song_lines_save_state()
+
+    def _on_song_lines_combo_changed(self, *_args) -> None:
+        self._update_song_lines_save_state()
+        self._rebuild_slides()
+
+    def save_song_display_setting(self) -> None:
+        if not self._current_song_id:
+            return
+        self.display_pref_service.set_lines_per_slide(self._current_song_id, self._combo_lines_override())
+        self._rebuild_slides()
+        self._load_song_lines_for_current()
+        self._emit_current()
 
     def _default_dir(self) -> str:
         location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
@@ -316,6 +429,7 @@ class PresentationPage(QWidget):
         self.schedule_header.setText(f"Schedule ({len(self._schedule_ids)})")
         if not self._schedule_ids:
             self._current_song_id = None
+            self._load_song_lines_for_current()
             self._slides = []
             self.schedule_list.blockSignals(True)
             self.schedule_list.clear()
@@ -355,6 +469,7 @@ class PresentationPage(QWidget):
             self.song_service.mark_song_used(song_id)
         except Exception:
             pass
+        self._load_song_lines_for_current()
         self._rebuild_slides()
 
     def remove_selected_schedule_song(self) -> None:
@@ -473,7 +588,7 @@ class PresentationPage(QWidget):
             self.slide_list.blockSignals(False)
             self._refresh_preview(self._empty_payload())
             return
-        self._slides = build_slides_for_song(song, lines_per_slide=self.lines_spin.value())
+        self._slides = build_slides_for_song(song, lines_per_slide=self._selected_lines_per_slide())
         mode = self._slide_view_mode()
         self.slide_list.blockSignals(True)
         self.slide_list.clear()

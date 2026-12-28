@@ -5,7 +5,7 @@ from pathlib import Path
 
 from songbridge.db.connection import db_session
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def get_user_version(conn: sqlite3.Connection) -> int:
@@ -179,9 +179,26 @@ def _migration_2(conn: sqlite3.Connection) -> None:
         rebuild_all_fts(conn)
 
 
+def _migration_3(conn: sqlite3.Connection) -> None:
+    # Display-only preferences kept separate from song lyrics/metadata so customising
+    # how a song is presented never alters the stored song or its sections.
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS song_display_prefs (
+            song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+            lines_per_slide INTEGER NULL CHECK (
+                lines_per_slide IS NULL OR (lines_per_slide >= 0 AND lines_per_slide <= 12)
+            ),
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 MIGRATIONS = {
     1: _migration_1,
     2: _migration_2,
+    3: _migration_3,
 }
 
 

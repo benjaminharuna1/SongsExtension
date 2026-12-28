@@ -8,9 +8,9 @@ Offline-first Windows desktop app for managing worship songs and presenting lyri
 - Song management: create/edit/delete/search, categories, tags/notes, structured lyric sections, duplicate, recently used, and "Add to Schedule" action
 - Categories: create/rename/delete categories, view the songs in each category, and add songs to a category via a searchable picker
 - EasyWorship import (read-only): detects local EasyWorship installs/databases, lets you pick a version/source, previews songs, imports selected/all into local DB (duplicate handling + import history)
-- Presentation: schedule-based playlist (add songs via a searchable "Add Songs" dialog with category filtering or from Song Library, remove/reorder schedule entries), slide generation from song sections with a Full lyrics / Labels only slide list view (full lyrics include the section label title; unlabeled sections show the slide number/lyrics and fall back to their first line for labels), previous/next/black-clear, lines-per-slide control, save/open presentations to a JSON file, and a live output preview rendered from the same display page as the vMix output
+- Presentation: schedule-based playlist (add songs via a searchable "Add Songs" dialog with category filtering or from Song Library, remove/reorder schedule entries), slide generation from song sections with a Full lyrics / Labels only slide list view (full lyrics include the section label title; unlabeled sections show the slide number/lyrics and fall back to their first line for labels), previous/next/black-clear, default lines-per-slide control, per-song display line overrides (2, 3, 0 = all lines at once, or any 1–12; saved separately from song lyrics), save/open presentations to a JSON file, and a live output preview rendered from the same display page as the vMix output
 - Local lyrics server for vMix Browser Input (`/display`, `/health`) with live updates
-- Settings: server host/port + copy URL, show/hide title & section label, target display resolution, customizable safe margins (percent of target resolution), font sizes, colors, alignment, font family, transparent background, and a live output preview with demo text
+- Settings: server host/port + copy URL, default lines per slide, show/hide title & section label, target display resolution, customizable safe margins (percent of target resolution), font sizes, colors, alignment, font family, transparent background, and a live output preview with demo text
 
 ## Requirements
 - Windows
@@ -34,6 +34,7 @@ python -m songbridge
 2. In vMix, add a **Web Browser** / **Browser Input** and paste the URL.
 3. Open **Presentation**, select a song, and use Next/Previous/Black-Clear. The browser output updates live.
 4. Customize appearance in **Settings** (title/section visibility, target resolution, safe margins, font sizes, colors, alignment, transparent background). The display renders at the target resolution and scales to fit the browser window; safe margins are percentages of that target resolution. Display style changes apply live to the output and previews as you edit; click **Save Settings** to persist them. Host/port changes apply after restart.
+5. Set the default "Lines/slide" on the **Presentation** page (0 = all lines of a section at once). To override it for one song, choose a value in **For this song** and click **Save Display**, or set **Lines / slide** when editing the song in **Song Library**. Only a separate display preference is saved — the song's lyrics and sections are never changed, and re-importing does not reset it.
 
 ## EasyWorship import
 1. Open **Import Songs**.

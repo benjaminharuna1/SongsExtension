@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from songbridge.services.category_service import CategoryService
+from songbridge.services.display_preference_service import DisplayPreferenceService
 from songbridge.services.song_service import SongService
 from songbridge.ui.dialogs.song_editor_dialog import SongEditorDialog
 
@@ -24,10 +25,17 @@ class SongLibraryPage(QWidget):
     song_opened = Signal(int)
     song_added_to_schedule = Signal(int)
 
-    def __init__(self, song_service: SongService, category_service: CategoryService, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        song_service: SongService,
+        category_service: CategoryService,
+        parent: QWidget | None = None,
+        display_preference_service: DisplayPreferenceService | None = None,
+    ) -> None:
         super().__init__(parent)
         self.song_service = song_service
         self.category_service = category_service
+        self.display_pref_service = display_preference_service or DisplayPreferenceService(song_service.db_path)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(32, 32, 32, 32)
@@ -178,7 +186,10 @@ class SongLibraryPage(QWidget):
             return
         payload = dialog.get_payload()
         try:
-            self.song_service.create_song(payload["data"], payload["sections"])
+            song_id = self.song_service.create_song(payload["data"], payload["sections"])
+            display_lines = payload.get("display_lines_per_slide")
+            if display_lines is not None:
+                self.display_pref_service.set_lines_per_slide(song_id, display_lines)
         except Exception as exc:
             QMessageBox.critical(self, "Could not create song", str(exc))
             return
@@ -194,12 +205,18 @@ class SongLibraryPage(QWidget):
             QMessageBox.warning(self, "Song not found", "The selected song could not be loaded.")
             self.refresh()
             return
-        dialog = SongEditorDialog(self.category_service, song=song, parent=self)
+        dialog = SongEditorDialog(
+            self.category_service,
+            song=song,
+            parent=self,
+            initial_lines_per_slide=self.display_pref_service.get_lines_per_slide(song_id),
+        )
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
         payload = dialog.get_payload()
         try:
             self.song_service.update_song(song_id, payload["data"], payload["sections"])
+            self.display_pref_service.set_lines_per_slide(song_id, payload.get("display_lines_per_slide"))
         except Exception as exc:
             QMessageBox.critical(self, "Could not update song", str(exc))
             return
