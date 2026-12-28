@@ -12,6 +12,7 @@ os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 from PySide6.QtCore import QPoint
 from PySide6.QtGui import QFontDatabase
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QMessageBox, QScrollArea
 
 from songbridge.config.settings import POSITION_OPTIONS, display_config_from_settings, load_settings
@@ -23,6 +24,11 @@ from songbridge.ui.pages.settings_page import SettingsPage
 def qapp():
     app = QApplication.instance()
     return app or QApplication([])
+
+
+def _settle(page: SettingsPage) -> None:
+    """Allow the live-autosave debounce timer to fire."""
+    QTest.qWait(page._debounce.interval() + 60)
 
 
 def test_settings_page_save_syncs_to_disk_and_lyrics_server(qapp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -48,7 +54,8 @@ def test_settings_page_save_syncs_to_disk_and_lyrics_server(qapp, tmp_path: Path
     page.text_color.setText("#12AB34")
     page.bg_color.setText("transparent")
 
-    # Display edits emit live changes before Save is clicked.
+    # Display edits emit live changes before Save is clicked (debounced).
+    _settle(page)
     assert live_changes
     live = live_changes[-1]
     assert live.target_width_px == 1280
@@ -199,7 +206,8 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
         assert '"titleLeft":"-192px"' in result[-1]
         assert '"sectionLeft":"192px"' in result[-1]
 
-    # Persisted immediately, with no Save Settings click and no restart.
+    # Persisted automatically, with no Save Settings click and no restart.
+    _settle(page)
     saved = load_settings(target)
     assert saved.lyrics_font_size_px == 123
     assert saved.text_color == "#123456"
@@ -233,6 +241,7 @@ def test_settings_sections_and_position_option(qapp, tmp_path: Path, monkeypatch
                   "bottom-left", "bottom-center", "bottom-right"):
         page.position_combo.setCurrentIndex(page.position_combo.findData(value))
         assert page.preview.state()["config"]["lyrics_position"] == value
+        _settle(page)
         assert load_settings(target).lyrics_position == value
 
 
@@ -259,4 +268,5 @@ def test_title_and_label_positions_can_be_set_independently(qapp, tmp_path: Path
         for value in ("top-left", "center-right", "bottom-center", "stack"):
             combo.setCurrentIndex(combo.findData(value))
             assert page.preview.state()["config"][key] == value
+            _settle(page)
             assert getattr(load_settings(target), key) == value

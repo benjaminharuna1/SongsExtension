@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from dataclasses import asdict
+
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication,
@@ -20,7 +22,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from songbridge.config.settings import POSITION_OPTIONS, STACK_WITH_LYRICS, AppSettings, display_config_from_settings, load_settings, save_settings
+from songbridge.config.settings import (
+    POSITION_OPTIONS,
+    STACK_WITH_LYRICS,
+    AppSettings,
+    DisplaySettings,
+    display_config_from_settings,
+    load_settings,
+    save_settings,
+)
 from songbridge.ui.live_preview import LiveDisplayPreview
 
 DEMO_PAYLOAD = {
@@ -103,10 +113,22 @@ class SettingsPage(QWidget):
     settings_saved = Signal(object)  # AppSettings
     settings_changed = Signal(object)  # AppSettings (live, unsaved changes)
 
-    def __init__(self, server_url: str = "", parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        server_url: str = "",
+        parent: QWidget | None = None,
+        secondary_url: str = "",
+        settings: AppSettings | None = None,
+    ) -> None:
         super().__init__(parent)
-        self._settings = load_settings()
+        self._settings = settings or load_settings()
         self._server_url = server_url
+        self._secondary_url = secondary_url
+        self._has_pending_changes = False
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.setInterval(120)
+        self._debounce.timeout.connect(self._flush_changes)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 24, 24, 24)
@@ -116,10 +138,36 @@ class SettingsPage(QWidget):
         title.setObjectName("PageTitle")
         root.addWidget(title)
 
-        subtitle = QLabel("Configure the local vMix lyrics server and how lyrics appear in the live browser output.")
+        subtitle = QLabel("Configure the local lyrics server and how content appears on the Primary and Secondary outputs.")
         subtitle.setObjectName("Muted")
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
+
+        # Display selector + secondary enable gate stay visible on every settings tab.
+        display_row = QHBoxLayout()
+        display_row.setSpacing(10)
+        display_row.addWidget(QLabel("Configure display:"))
+        self.display_selector = QComboBox()
+        self.display_selector.addItem("Primary display", "primary")
+        self.display_selector.addItem("Secondary display", "secondary")
+        self.display_selector.setMinimumWidth(190)
+        self.display_selector.setToolTip("Choose which display output the tabs below customize.")
+        display_row.addWidget(self.display_selector)
+        self.secondary_enabled_check = QCheckBox("Enable secondary display")
+        self.secondary_enabled_check.setToolTip(
+            "When disabled, Secondary settings are inactive and /display/secondary is blank/transparent."
+        )
+        display_row.addWidget(self.secondary_enabled_check)
+        display_row.addStretch(1)
+        root.addLayout(display_row)
+
+        self.secondary_notice = QLabel(
+            "Secondary display is disabled. Tick 'Enable secondary display' above to activate its settings; "
+            "the /display/secondary browser output is blank while disabled."
+        )
+        self.secondary_notice.setObjectName("Muted")
+        self.secondary_notice.setWordWrap(True)
+        root.addWidget(self.secondary_notice)
 
         body = QHBoxLayout()
         body.setSpacing(16)
@@ -166,13 +214,26 @@ class SettingsPage(QWidget):
         self.url_label.setMinimumWidth(280)
         copy_btn = QPushButton("Copy URL")
         copy_btn.setProperty("secondary", True)
-        copy_btn.clicked.connect(self._copy_url)
+        copy_btn.clicked.connect(lambda: self._copy_url(self.url_label))
         url_row = QHBoxLayout()
         url_row.setContentsMargins(0, 0, 0, 0)
         url_row.addWidget(self.url_label, 1)
         url_row.addWidget(copy_btn)
         url_wrap = QWidget()
         url_wrap.setLayout(url_row)
+
+        self.secondary_url_label = QLineEdit(self._secondary_url)
+        self.secondary_url_label.setReadOnly(True)
+        self.secondary_url_label.setMinimumWidth(280)
+        secondary_copy_btn = QPushButton("Copy URL")
+        secondary_copy_btn.setProperty("secondary", True)
+        secondary_copy_btn.clicked.connect(lambda: self._copy_url(self.secondary_url_label))
+        secondary_url_row = QHBoxLayout()
+        secondary_url_row.setContentsMargins(0, 0, 0, 0)
+        secondary_url_row.addWidget(self.secondary_url_label, 1)
+        secondary_url_row.addWidget(secondary_copy_btn)
+        secondary_url_wrap = QWidget()
+        secondary_url_wrap.setLayout(secondary_url_row)
 
         self.pending_url_label = QLabel("")
         self.pending_url_label.setObjectName("Muted")
@@ -245,24 +306,48 @@ class SettingsPage(QWidget):
         self.section_color = QLineEdit()
         self.bg_color = QLineEdit()
 
+        self.copy_primary_btn = QPushButton("Copy Primary → Secondary")
+        self.copy_primary_btn.setProperty("secondary", True)
+        self.copy_primary_btn.setToolTip("Copy the Primary display look to the Secondary display.")
+        self.copy_primary_btn.clicked.connect(self.copy_primary_to_secondary)
+        self.reset_display_btn = QPushButton("Reset display to defaults")
+        self.reset_display_btn.setProperty("secondary", True)
+        self.reset_display_btn.setToolTip("Reset the currently selected display's appearance to defaults.")
+        self.reset_display_btn.clicked.connect(self.reset_active_display)
+        preset_row = QHBoxLayout()
+        preset_row.setContentsMargins(0, 0, 0, 0)
+        preset_row.setSpacing(8)
+        preset_row.addWidget(self.copy_primary_btn)
+        preset_row.addWidget(self.reset_display_btn)
+        preset_row.addStretch(1)
+        preset_wrap = QWidget()
+        preset_wrap.setLayout(preset_row)
+
+        self.bg_color_row = self._color_row(self.bg_color, allow_transparent=True)
+        self.text_color_row = self._color_row(self.text_color)
+        self.title_color_row = self._color_row(self.title_color)
+        self.section_color_row = self._color_row(self.section_color)
+
         general_form = new_section("General")
         general_form.addRow("Server host", self.host_edit)
         general_form.addRow("Server port", self.port_spin)
-        general_form.addRow("Current vMix Browser URL", url_wrap)
+        general_form.addRow("Primary vMix Browser URL", url_wrap)
+        general_form.addRow("Secondary Browser URL", secondary_url_wrap)
         general_form.addRow("", self.pending_url_label)
+        general_form.addRow("Display presets", preset_wrap)
         general_form.addRow("Target resolution (px)", target_wrap)
         general_form.addRow("Safe margin top (% of height)", self.margin_top)
         general_form.addRow("Safe margin right (% of width)", self.margin_right)
         general_form.addRow("Safe margin bottom (% of height)", self.margin_bottom)
         general_form.addRow("Safe margin left (% of width)", self.margin_left)
-        general_form.addRow("Background color", self._color_row(self.bg_color, allow_transparent=True))
+        general_form.addRow("Background color", self.bg_color_row)
 
         body_form = new_section("Body")
         body_form.addRow("Lyrics position", self.position_combo)
         body_form.addRow("Lyrics font size (px)", self.lyrics_size)
         body_form.addRow("Text alignment", self.align_combo)
         body_form.addRow("Lyrics font", self.font_family_combo)
-        body_form.addRow("Lyrics font color", self._color_row(self.text_color))
+        body_form.addRow("Lyrics font color", self.text_color_row)
 
         title_form = new_section("Title")
         title_form.addRow("Title visible", self.show_title_check)
@@ -270,7 +355,7 @@ class SettingsPage(QWidget):
         title_form.addRow("Title left/right offset (%)", self.title_offset_x)
         title_form.addRow("Title font", self.title_font_combo)
         title_form.addRow("Title font size (px)", self.title_size)
-        title_form.addRow("Title font color", self._color_row(self.title_color))
+        title_form.addRow("Title font color", self.title_color_row)
 
         labels_form = new_section("Labels")
         labels_form.addRow("Section label visible", self.show_section_check)
@@ -278,9 +363,21 @@ class SettingsPage(QWidget):
         labels_form.addRow("Label left/right offset (%)", self.section_offset_x)
         labels_form.addRow("Label font", self.section_font_combo)
         labels_form.addRow("Section label font size (px)", self.section_size)
-        labels_form.addRow("Label font color", self._color_row(self.section_color))
+        labels_form.addRow("Label font color", self.section_color_row)
 
-        hint = QLabel("Use the General, Body, Title, and Labels tabs to jump between settings. Set Background color to 'transparent' for vMix overlay; Lyrics position places the whole lyrics block within the safe margins, while Title and Section label can stay stacked with the lyrics or be placed independently. Every change is applied live to the preview and vMix output and saved automatically — no restart needed for display settings. Only server host/port changes take effect after restarting the app.")
+        self._display_widgets = [
+            self.target_width, self.target_height,
+            self.margin_top, self.margin_right, self.margin_bottom, self.margin_left,
+            self.bg_color_row,
+            self.position_combo, self.lyrics_size, self.align_combo,
+            self.font_family_combo, self.text_color_row,
+            self.show_title_check, self.title_position_combo, self.title_offset_x,
+            self.title_font_combo, self.title_size, self.title_color_row,
+            self.show_section_check, self.section_position_combo, self.section_offset_x,
+            self.section_font_combo, self.section_size, self.section_color_row,
+        ]
+
+        hint = QLabel("Use the General, Body, Title, and Labels tabs to jump between settings. Select Primary or Secondary display above to customize that output independently; enable Secondary display to activate its settings. Set Background color to 'transparent' for vMix overlay; Lyrics position places the whole lyrics block within the safe margins, while Title and Section label can stay stacked with the lyrics or be placed independently. Every change is applied live to the previews and browser outputs and saved automatically — no restart needed for display settings. Only server host/port changes take effect after restarting the app.")
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         content_layout.addWidget(hint)
@@ -292,12 +389,12 @@ class SettingsPage(QWidget):
         # Right: live output preview stays visible while editing the form on the left.
         preview_col = QVBoxLayout()
         preview_col.setSpacing(6)
-        preview_label = QLabel("Live output preview (demo text)")
-        preview_label.setObjectName("Muted")
-        preview_col.addWidget(preview_label)
+        self.preview_label = QLabel("Primary display preview (demo text)")
+        self.preview_label.setObjectName("Muted")
+        preview_col.addWidget(self.preview_label)
         self.preview = LiveDisplayPreview()
         self.preview.setMinimumSize(360, 260)
-        self.preview.setToolTip("Live output preview using the current settings.")
+        self.preview.setToolTip("Live output preview using the selected display's settings.")
         preview_col.addWidget(self.preview, 1)
         preview_panel = QWidget()
         preview_panel.setLayout(preview_col)
@@ -321,9 +418,8 @@ class SettingsPage(QWidget):
 
         self.host_edit.textChanged.connect(self._update_pending_url)
         self.port_spin.valueChanged.connect(self._update_pending_url)
-
-        self._populate_from_settings(self._settings)
-        self._update_pending_url()
+        self.display_selector.currentIndexChanged.connect(self._on_display_selector_changed)
+        self.secondary_enabled_check.toggled.connect(self._on_secondary_enabled_changed)
 
         for widget in (
             self.target_width,
@@ -349,19 +445,93 @@ class SettingsPage(QWidget):
             widget.currentIndexChanged.connect(self._update_preview)
         for widget in (self.text_color, self.title_color, self.section_color, self.bg_color):
             widget.textChanged.connect(self._update_preview)
-        self._update_preview(persist=False)
+
+        self._populate_from_settings(self._settings)
+
+    def _active_display(self) -> str:
+        return "secondary" if self.display_selector.currentData() == "secondary" else "primary"
+
+    def _flush_changes_now(self) -> None:
+        self._debounce.stop()
+        if self._has_pending_changes:
+            self._flush_changes()
+
+    def _flush_changes(self) -> None:
+        if not self._has_pending_changes:
+            return
+        self._has_pending_changes = False
+        save_settings(self._settings)
+        self.status_label.setText("Changes applied live and saved.")
+        self.settings_changed.emit(self._settings)
 
     def _update_preview(self, *_args, persist: bool = True) -> None:
         settings = self._collect_settings()
         self._settings = settings
-        if persist:
-            # Keep each edit immediately so no restart or manual Save is required.
-            save_settings(settings)
-            self.status_label.setText("Changes applied live and saved.")
+        active = self._active_display()
+        cfg = display_config_from_settings(settings, active)
         state = dict(DEMO_PAYLOAD)
-        state["config"] = display_config_from_settings(settings)
-        self.preview.set_state(state)
-        self.settings_changed.emit(settings)
+        state["config"] = cfg
+        state["secondary_enabled"] = settings.secondary_enabled
+        state["blanked"] = {"primary": False, "secondary": not settings.secondary_enabled}
+        self._apply_secondary_gate()
+        self.preview.set_state(state, display=active)
+        if persist:
+            # Batch rapid edits so disk writes and server pushes don't fire on every tick.
+            self._has_pending_changes = True
+            self._debounce.start()
+            self.status_label.setText("Changes applied live; saving...")
+
+    def _apply_secondary_gate(self) -> None:
+        enabled = bool(self.secondary_enabled_check.isChecked())
+        active = self._active_display()
+        editable = active == "primary" or enabled
+        for widget in self._display_widgets:
+            widget.setEnabled(editable)
+        self.copy_primary_btn.setEnabled(enabled)
+        self.reset_display_btn.setEnabled(editable)
+        self.secondary_notice.setVisible(active == "secondary" and not enabled)
+        suffix = " (disabled — blank output)" if active == "secondary" and not enabled else ""
+        self.preview_label.setText(f"{'Primary' if active == 'primary' else 'Secondary'} display preview (demo text){suffix}")
+
+    def _on_display_selector_changed(self, *_args) -> None:
+        self._flush_changes_now()
+        self._populate_display_fields(self._settings, self._active_display())
+        self._apply_secondary_gate()
+        self._update_preview(persist=False)
+        self.status_label.setText(f"Editing {'Primary' if self._active_display() == 'primary' else 'Secondary'} display.")
+
+    def _on_secondary_enabled_changed(self, *_args) -> None:
+        self._update_preview()
+
+    def copy_primary_to_secondary(self) -> None:
+        if not self.secondary_enabled_check.isChecked():
+            return
+        self._flush_changes_now()
+        primary_cfg = display_config_from_settings(self._settings, "primary")
+        self._settings.secondary_display = DisplaySettings(**primary_cfg)
+        idx = self.display_selector.findData("secondary")
+        if idx >= 0:
+            self.display_selector.setCurrentIndex(idx)
+        self._populate_display_fields(self._settings, "secondary")
+        self._update_preview()
+        self._flush_changes_now()
+        self.status_label.setText("Copied Primary display settings to Secondary display.")
+
+    def reset_active_display(self) -> None:
+        active = self._active_display()
+        if active == "secondary" and not self.secondary_enabled_check.isChecked():
+            return
+        self._flush_changes_now()
+        defaults = DisplaySettings()
+        if active == "primary":
+            for key, value in asdict(defaults).items():
+                setattr(self._settings, key, value)
+        else:
+            self._settings.secondary_display = defaults
+        self._populate_display_fields(self._settings, active)
+        self._update_preview()
+        self._flush_changes_now()
+        self.status_label.setText(f"Reset {active.title()} display settings to defaults.")
 
     def _color_row(self, line_edit: QLineEdit, allow_transparent: bool = False) -> QWidget:
         w = QWidget()
@@ -384,35 +554,41 @@ class SettingsPage(QWidget):
     def _populate_from_settings(self, s: AppSettings) -> None:
         self.host_edit.setText(s.server_host)
         self.port_spin.setValue(int(s.server_port))
-        self.show_title_check.setChecked(bool(s.show_title))
-        self.show_section_check.setChecked(bool(s.show_section_label))
-        self.target_width.setValue(int(s.target_width_px))
-        self.target_height.setValue(int(s.target_height_px))
-        self.margin_top.setValue(int(s.safe_margin_top_pct))
-        self.margin_right.setValue(int(s.safe_margin_right_pct))
-        self.margin_bottom.setValue(int(s.safe_margin_bottom_pct))
-        self.margin_left.setValue(int(s.safe_margin_left_pct))
-        self.title_size.setValue(int(s.title_font_size_px))
-        self.section_size.setValue(int(s.section_font_size_px))
-        self.lyrics_size.setValue(int(s.lyrics_font_size_px))
-        self.title_offset_x.setValue(int(s.title_offset_x_pct))
-        self.section_offset_x.setValue(int(s.section_offset_x_pct))
-        self.align_combo.setCurrentText(s.text_align if s.text_align in {"left", "center", "right"} else "center")
-        pos_idx = self.position_combo.findData(s.lyrics_position)
-        self.position_combo.setCurrentIndex(pos_idx if pos_idx >= 0 else 0)
-        title_idx = self.title_position_combo.findData(s.title_position)
-        self.title_position_combo.setCurrentIndex(title_idx if title_idx >= 0 else 0)
-        section_idx = self.section_position_combo.findData(s.section_position)
-        self.section_position_combo.setCurrentIndex(section_idx if section_idx >= 0 else 0)
-        self.font_family_combo.set_font_family(s.font_family)
-        self.title_font_combo.set_font_family(s.title_font_family)
-        self.section_font_combo.set_font_family(s.section_font_family)
-        self.text_color.setText(s.text_color)
-        self.title_color.setText(s.title_color)
-        self.section_color.setText(s.section_color)
-        self.bg_color.setText(s.background_color)
+        self.secondary_enabled_check.setChecked(bool(s.secondary_enabled))
+        self._populate_display_fields(s, self._active_display())
+        self._apply_secondary_gate()
         self._update_pending_url()
         self._update_preview(persist=False)
+
+    def _populate_display_fields(self, s: AppSettings, display: str) -> None:
+        cfg = display_config_from_settings(s, display)
+        self.show_title_check.setChecked(bool(cfg["show_title"]))
+        self.show_section_check.setChecked(bool(cfg["show_section_label"]))
+        self.target_width.setValue(int(cfg["target_width_px"]))
+        self.target_height.setValue(int(cfg["target_height_px"]))
+        self.margin_top.setValue(int(cfg["safe_margin_top_pct"]))
+        self.margin_right.setValue(int(cfg["safe_margin_right_pct"]))
+        self.margin_bottom.setValue(int(cfg["safe_margin_bottom_pct"]))
+        self.margin_left.setValue(int(cfg["safe_margin_left_pct"]))
+        self.title_size.setValue(int(cfg["title_font_size_px"]))
+        self.section_size.setValue(int(cfg["section_font_size_px"]))
+        self.lyrics_size.setValue(int(cfg["lyrics_font_size_px"]))
+        self.title_offset_x.setValue(int(cfg["title_offset_x_pct"]))
+        self.section_offset_x.setValue(int(cfg["section_offset_x_pct"]))
+        self.align_combo.setCurrentText(cfg["text_align"] if cfg["text_align"] in {"left", "center", "right"} else "center")
+        pos_idx = self.position_combo.findData(cfg["lyrics_position"])
+        self.position_combo.setCurrentIndex(pos_idx if pos_idx >= 0 else 0)
+        title_idx = self.title_position_combo.findData(cfg["title_position"])
+        self.title_position_combo.setCurrentIndex(title_idx if title_idx >= 0 else 0)
+        section_idx = self.section_position_combo.findData(cfg["section_position"])
+        self.section_position_combo.setCurrentIndex(section_idx if section_idx >= 0 else 0)
+        self.font_family_combo.set_font_family(cfg["font_family"])
+        self.title_font_combo.set_font_family(cfg["title_font_family"])
+        self.section_font_combo.set_font_family(cfg["section_font_family"])
+        self.text_color.setText(cfg["text_color"])
+        self.title_color.setText(cfg["title_color"])
+        self.section_color.setText(cfg["section_color"])
+        self.bg_color.setText(cfg["background_color"])
 
     def _computed_url(self) -> str:
         host = self.host_edit.text().strip() or "127.0.0.1"
@@ -434,20 +610,26 @@ class SettingsPage(QWidget):
         if color.isValid():
             line_edit.setText(color.name().upper())
 
-    def _copy_url(self) -> None:
-        QApplication.clipboard().setText(self.url_label.text().strip())
-        QMessageBox.information(self, "Copied", "vMix Browser URL copied to clipboard.")
+    def _copy_url(self, line_edit: QLineEdit | None = None) -> None:
+        QApplication.clipboard().setText((line_edit or self.url_label).text().strip())
+        QMessageBox.information(self, "Copied", "Browser URL copied to clipboard.")
 
     def set_server_url(self, url: str) -> None:
         self._server_url = url
         self.url_label.setText(url)
         self._update_pending_url()
 
+    def set_secondary_url(self, url: str) -> None:
+        self._secondary_url = url
+        self.secondary_url_label.setText(url)
+
     def refresh(self) -> None:
         # keep current form edits; just ensure URL/status labels are accurate
         self._update_pending_url()
 
     def reload_from_disk(self) -> None:
+        self._debounce.stop()
+        self._has_pending_changes = False
         self._settings = load_settings()
         self._populate_from_settings(self._settings)
         self.status_label.setText("Reloaded settings from disk.")
@@ -455,39 +637,52 @@ class SettingsPage(QWidget):
     def current_settings(self) -> AppSettings:
         return self._settings
 
+    def _collect_display_values(self) -> dict:
+        return {
+            "show_title": self.show_title_check.isChecked(),
+            "show_section_label": self.show_section_check.isChecked(),
+            "target_width_px": int(self.target_width.value()),
+            "target_height_px": int(self.target_height.value()),
+            "safe_margin_top_pct": int(self.margin_top.value()),
+            "safe_margin_right_pct": int(self.margin_right.value()),
+            "safe_margin_bottom_pct": int(self.margin_bottom.value()),
+            "safe_margin_left_pct": int(self.margin_left.value()),
+            "title_font_size_px": int(self.title_size.value()),
+            "section_font_size_px": int(self.section_size.value()),
+            "lyrics_font_size_px": int(self.lyrics_size.value()),
+            "text_align": self.align_combo.currentText() if self.align_combo.currentText() in {"left", "center", "right"} else "center",
+            "lyrics_position": self.position_combo.currentData() or "bottom-center",
+            "title_position": self.title_position_combo.currentData() or STACK_WITH_LYRICS,
+            "section_position": self.section_position_combo.currentData() or STACK_WITH_LYRICS,
+            "title_offset_x_pct": int(self.title_offset_x.value()),
+            "section_offset_x_pct": int(self.section_offset_x.value()),
+            "font_family": self.font_family_combo.font_family() or "Arial, Helvetica, sans-serif",
+            "title_font_family": self.title_font_combo.font_family(),
+            "section_font_family": self.section_font_combo.font_family(),
+            "text_color": self.text_color.text().strip() or "#FFFFFF",
+            "title_color": self.title_color.text().strip() or "#F5F5F5",
+            "section_color": self.section_color.text().strip() or "#DDDDDD",
+            "background_color": self.bg_color.text().strip() or "transparent",
+        }
+
     def _collect_settings(self) -> AppSettings:
         # Start from disk so settings managed elsewhere (window size, default lines
-        # per slide) are never overwritten by an auto-save from this form.
+        # per slide, the other display's config) are never overwritten by an auto-save.
         s = load_settings()
         s.server_host = self.host_edit.text().strip() or "127.0.0.1"
         s.server_port = int(self.port_spin.value())
-        s.show_title = self.show_title_check.isChecked()
-        s.show_section_label = self.show_section_check.isChecked()
-        s.target_width_px = int(self.target_width.value())
-        s.target_height_px = int(self.target_height.value())
-        s.safe_margin_top_pct = int(self.margin_top.value())
-        s.safe_margin_right_pct = int(self.margin_right.value())
-        s.safe_margin_bottom_pct = int(self.margin_bottom.value())
-        s.safe_margin_left_pct = int(self.margin_left.value())
-        s.title_font_size_px = int(self.title_size.value())
-        s.section_font_size_px = int(self.section_size.value())
-        s.lyrics_font_size_px = int(self.lyrics_size.value())
-        s.text_align = self.align_combo.currentText() if self.align_combo.currentText() in {"left", "center", "right"} else "center"
-        s.lyrics_position = self.position_combo.currentData() or "bottom-center"
-        s.title_position = self.title_position_combo.currentData() or STACK_WITH_LYRICS
-        s.section_position = self.section_position_combo.currentData() or STACK_WITH_LYRICS
-        s.title_offset_x_pct = int(self.title_offset_x.value())
-        s.section_offset_x_pct = int(self.section_offset_x.value())
-        s.font_family = self.font_family_combo.font_family() or "Arial, Helvetica, sans-serif"
-        s.title_font_family = self.title_font_combo.font_family()
-        s.section_font_family = self.section_font_combo.font_family()
-        s.text_color = self.text_color.text().strip() or "#FFFFFF"
-        s.title_color = self.title_color.text().strip() or "#F5F5F5"
-        s.section_color = self.section_color.text().strip() or "#DDDDDD"
-        s.background_color = self.bg_color.text().strip() or "transparent"
+        s.secondary_enabled = self.secondary_enabled_check.isChecked()
+        values = self._collect_display_values()
+        if self._active_display() == "primary":
+            for key, value in values.items():
+                setattr(s, key, value)
+        else:
+            s.secondary_display = DisplaySettings(**values)
         return s
 
     def save(self) -> None:
+        self._debounce.stop()
+        self._has_pending_changes = False
         s = self._collect_settings()
         save_settings(s)
         # Reload through normalizer to ensure stored/active values are canonical.

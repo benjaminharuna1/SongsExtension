@@ -36,6 +36,7 @@ if QWebEngineView is not None:
         def __init__(self, parent: Any = None) -> None:
             super().__init__(parent)
             self._state: dict[str, Any] = {}
+            self._display = "primary"
             self._loaded = False
             self._loading = False
             self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
@@ -47,14 +48,18 @@ if QWebEngineView is not None:
         def state(self) -> dict[str, Any]:
             return dict(self._state)
 
-        def set_state(self, state: dict[str, Any]) -> None:
+        def set_state(self, state: dict[str, Any], display: str = "primary") -> None:
+            display = "secondary" if display == "secondary" else "primary"
+            display_changed = display != self._display and self._loaded
             self._state = dict(state)
-            if self._loaded:
+            self._display = display
+            if self._loaded and not display_changed:
                 self._push_state()
-            elif not self._loading:
+                return
+            if not self._loading:
                 self._loading = True
                 try:
-                    self.setHtml(render_display_html(self._state, preview=True))
+                    self.setHtml(render_display_html(self._state, preview=True, display=self._display))
                 except Exception:
                     self._loading = False
                     logger.exception("Failed to render live preview HTML")
@@ -92,12 +97,16 @@ else:
         def state(self) -> dict[str, Any]:
             return dict(self._state)
 
-        def set_state(self, state: dict[str, Any]) -> None:
+        def set_state(self, state: dict[str, Any], display: str = "primary") -> None:
             self._state = dict(state)
-            parts = [state.get("title", ""), state.get("section", ""), state.get("text", "")]
-            text = "\n".join(p for p in parts if p)
+            blanked = self._state.get("blanked") or {}
+            text = "" if blanked.get(display) else "\n".join(
+                p for p in (state.get("title", ""), state.get("section", ""), state.get("text", "")) if p
+            )
             if text:
                 self.setText(text)
+            else:
+                self.setText("")
 
 
 class LiveDisplayPreview(QWidget):
@@ -107,6 +116,9 @@ class LiveDisplayPreview(QWidget):
         super().__init__(parent)
         self._target_w = 1920
         self._target_h = 1080
+        self._display = "primary"
+        self._active = True
+        self._state: dict[str, Any] = {}
         self._view = _DisplayView(self)
         self._view.setParent(self)
         self._view.show()
@@ -116,11 +128,28 @@ class LiveDisplayPreview(QWidget):
     def state(self) -> dict[str, Any]:
         return self._view.state()
 
-    def set_state(self, state: dict[str, Any]) -> None:
+    def display(self) -> str:
+        return self._display
+
+    def is_active(self) -> bool:
+        return self._active
+
+    def set_active(self, active: bool) -> None:
+        """Pause rendering for hidden/closed previews and resume with the latest state."""
+        self._active = bool(active)
+        self._view.setVisible(self._active)
+        if self._active and self._state:
+            self._view.set_state(self._state, display=self._display)
+        self._layout_view()
+
+    def set_state(self, state: dict[str, Any], display: str = "primary") -> None:
+        self._state = dict(state)
+        self._display = "secondary" if display == "secondary" else "primary"
         cfg = state.get("config") or {}
         self._target_w = _clamp_int(cfg.get("target_width_px"), 1920, 320, 7680)
         self._target_h = _clamp_int(cfg.get("target_height_px"), 1080, 240, 4320)
-        self._view.set_state(state)
+        if self._active:
+            self._view.set_state(state, display=self._display)
         self._layout_view()
 
     def resizeEvent(self, event) -> None:  # type: ignore[override]

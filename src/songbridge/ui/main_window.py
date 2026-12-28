@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from songbridge.config.settings import AppSettings, display_config_from_settings, load_settings, save_settings
+from songbridge.config.settings import AppSettings, display_configs_from_settings, load_settings, save_settings
 from songbridge.db.migrations import migrate
 from songbridge.server.lyrics_server import LyricsServer
 from songbridge.services.category_service import CategoryService
@@ -44,7 +44,9 @@ class MainWindow(QMainWindow):
         self.category_service = CategoryService(db_path)
         self.display_pref_service = DisplayPreferenceService(db_path)
         self.lyrics_server = LyricsServer(host=self.settings.server_host, port=self.settings.server_port)
-        self.lyrics_server.set_config(display_config_from_settings(self.settings))
+        self.lyrics_server.set_display_configs(
+            display_configs_from_settings(self.settings), secondary_enabled=self.settings.secondary_enabled
+        )
         try:
             self.lyrics_server.start()
             logger.info("Lyrics server started at %s", self.lyrics_server.url)
@@ -86,7 +88,11 @@ class MainWindow(QMainWindow):
             settings=self.settings,
             display_preference_service=self.display_pref_service,
         )
-        self.settings_page = SettingsPage(server_url=self.lyrics_server.url)
+        self.settings_page = SettingsPage(
+            server_url=self.lyrics_server.url,
+            secondary_url=self.lyrics_server.secondary_url,
+            settings=self.settings,
+        )
 
         self.pages = [
             ("Presentation", self.presentation_page),
@@ -116,6 +122,12 @@ class MainWindow(QMainWindow):
         self.server_label.setMaximumWidth(320)
         self.server_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         info_col.addWidget(self.server_label)
+        self.secondary_server_label = QLabel(f"Secondary: {self.lyrics_server.secondary_url}")
+        self.secondary_server_label.setObjectName("Muted")
+        self.secondary_server_label.setWordWrap(True)
+        self.secondary_server_label.setMaximumWidth(320)
+        self.secondary_server_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        info_col.addWidget(self.secondary_server_label)
         self.db_label = QLabel(f"DB: {self.db_path.name}")
         self.db_label.setObjectName("Muted")
         self.db_label.setWordWrap(True)
@@ -170,9 +182,11 @@ class MainWindow(QMainWindow):
         logger.info("Default lines per slide set to %s", default)
 
     def _apply_display_settings(self, settings: AppSettings) -> None:
-        self.lyrics_server.set_config(display_config_from_settings(settings))
+        self.lyrics_server.set_display_configs(
+            display_configs_from_settings(settings), secondary_enabled=settings.secondary_enabled
+        )
         self.presentation_page.set_display_settings(settings)
-        # push current slide so display updates immediately
+        # push current slide so both displays update immediately
         try:
             self.lyrics_server.publish(self.presentation_page.current_payload())
         except Exception:
@@ -205,7 +219,12 @@ class MainWindow(QMainWindow):
             self.server_label.setText(f"Server: {current_url}")
             self.settings_page.set_server_url(current_url)
             self.presentation_page.set_server_url(current_url)
-            self.status.showMessage(f"Settings saved and applied | Server: {current_url} | DB: {self.db_path}")
+            secondary_state = "enabled" if settings.secondary_enabled else "disabled (blank)"
+            self.status.showMessage(
+                f"Settings saved and applied | Primary: {current_url} | "
+                f"Secondary: {self.lyrics_server.secondary_url} ({secondary_state}) | DB: {self.db_path}"
+            )
+        self.secondary_server_label.setText(f"Secondary: {self.lyrics_server.secondary_url}")
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         # Persist window size on exit while preserving any other saved settings.
