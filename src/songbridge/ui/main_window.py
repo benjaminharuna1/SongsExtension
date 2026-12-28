@@ -28,6 +28,7 @@ from songbridge.ui.pages.import_page import ImportPage
 from songbridge.ui.pages.presentation_page import PresentationPage
 from songbridge.ui.pages.settings_page import SettingsPage
 from songbridge.ui.pages.song_library_page import SongLibraryPage
+from songbridge.ui.pip_window import PipWindow
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +115,13 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append(btn)
 
         header_layout.addStretch(1)
+        self.pip_toggle_btn = QPushButton("Floating Controls")
+        self.pip_toggle_btn.setObjectName("NavButton")
+        self.pip_toggle_btn.setCheckable(True)
+        self.pip_toggle_btn.setToolTip("Show or hide the always-on-top floating presentation controls.")
+        self.pip_toggle_btn.clicked.connect(self._toggle_pip)
+        header_layout.addWidget(self.pip_toggle_btn)
+
         info_col = QVBoxLayout()
         info_col.setContentsMargins(0, 0, 0, 0)
         info_col.setSpacing(0)
@@ -152,8 +160,20 @@ class MainWindow(QMainWindow):
         self.presentation_page.default_lines_changed.connect(self._persist_default_lines)
         self.presentation_page.song_edited.connect(self._on_presentation_song_edited)
 
+        self.pip_window = PipWindow(self.presentation_page, main_window=self, settings=self.settings)
+        self.pip_window.closed.connect(lambda: self.pip_toggle_btn.setChecked(False))
+        self.pip_toggle_btn.setChecked(bool(self.settings.pip_open))
+        if self.settings.pip_open:
+            self.pip_window.show_pip()
+
         presentation_index = next(i for i, (label, _page) in enumerate(self.pages) if label == "Presentation")
         self.switch_page(presentation_index)
+
+    def _toggle_pip(self, visible: bool) -> None:
+        if visible:
+            self.pip_window.show_pip()
+        else:
+            self.pip_window.close_pip()
 
     def _add_song_to_schedule(self, song_id: int) -> None:
         song = self.song_service.get_song(song_id)
@@ -211,6 +231,7 @@ class MainWindow(QMainWindow):
 
     def _apply_settings(self, settings: AppSettings) -> None:
         self.settings = settings
+        self.pip_window.apply_external_settings(settings)
         self._apply_display_settings(settings)
         logger.info("Applied display settings: target=%sx%s margins=(%s,%s,%s,%s) title=%s label=%s",
                     settings.target_width_px, settings.target_height_px,
@@ -243,6 +264,8 @@ class MainWindow(QMainWindow):
         self.secondary_server_label.setToolTip(self.lyrics_server.secondary_url)
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
+        # Close the companion window without clearing its restore-on-startup flag.
+        self.pip_window.shutdown()
         # Persist window size on exit while preserving any other saved settings.
         try:
             latest = load_settings()

@@ -116,6 +116,18 @@ class AppSettings:
     presentation_show_primary_preview: bool = True
     presentation_show_secondary_preview: bool = True
 
+    # Persistent Picture-in-Picture (floating sticky control window).
+    pip_open: bool = False
+    pip_compact: bool = False
+    pip_always_on_top: bool = True
+    pip_schedule_expanded: bool = True
+    pip_slide_expanded: bool = True
+    pip_x: int = -1  # -1 = choose a default position on screen
+    pip_y: int = -1
+    pip_width: int = 320
+    pip_height: int = 460
+    pip_opacity: int = 100  # percent
+
     def resolved_db_path(self) -> Path:
         value = (self.db_path or "").strip()
         return Path(value) if value else db_path()
@@ -214,6 +226,13 @@ def load_settings(path: Path | None = None) -> AppSettings:
     data["presentation_show_secondary_preview"] = _coerce_bool(
         raw.get("presentation_show_secondary_preview"), defaults.presentation_show_secondary_preview
     )
+    for key in ("pip_open", "pip_compact", "pip_always_on_top", "pip_schedule_expanded", "pip_slide_expanded"):
+        data[key] = _coerce_bool(raw.get(key), getattr(defaults, key))
+    data["pip_x"] = _clamp_int(raw.get("pip_x"), defaults.pip_x, -1, 10000)
+    data["pip_y"] = _clamp_int(raw.get("pip_y"), defaults.pip_y, -1, 10000)
+    data["pip_width"] = _clamp_int(raw.get("pip_width"), defaults.pip_width, 220, 900)
+    data["pip_height"] = _clamp_int(raw.get("pip_height"), defaults.pip_height, 160, 1200)
+    data["pip_opacity"] = _clamp_int(raw.get("pip_opacity"), defaults.pip_opacity, 50, 100)
     return AppSettings(**data)
 
 

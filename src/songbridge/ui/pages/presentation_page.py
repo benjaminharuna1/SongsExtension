@@ -97,6 +97,7 @@ class PresentationPage(QWidget):
     song_edited = Signal(int)
     blank_display_changed = Signal(str, bool)
     preview_visibility_changed = Signal(str, bool)
+    state_changed = Signal()  # schedule/slide/selection/blank state changed (for PiP view)
 
     def __init__(
         self,
@@ -408,6 +409,58 @@ class PresentationPage(QWidget):
         btn.setText("Unblank" if blanked else "Blank")
         self._refresh_preview()
         self.blank_display_changed.emit(key, bool(blanked))
+        self.state_changed.emit()
+
+    def set_blanked(self, display: str, blanked: bool) -> None:
+        btn = self.primary_blank_btn if display == "primary" else self.secondary_blank_btn
+        if btn.isChecked() != bool(blanked):
+            btn.setChecked(bool(blanked))
+        else:
+            self._on_blank_toggled(display, blanked)
+
+    def control_state(self) -> dict:
+        """Snapshot of schedule/slide state for companion views (e.g. PiP window)."""
+        current_row = self.schedule_list.currentRow()
+        schedule = []
+        for row, sid in enumerate(self._schedule_ids):
+            song = self.song_service.get_song(sid)
+            schedule.append({
+                "row": row,
+                "song_id": sid,
+                "title": song.title if song else f"#{sid}",
+                "author": getattr(song, "author", "") if song else "",
+                "selected": row == current_row,
+            })
+        mode = self._slide_view_mode()
+        slides = []
+        for sl in self._slides:
+            label = self._slide_label(sl)
+            slides.append({
+                "row": sl.index,
+                "label": label,
+                "text": self._slide_item_text(sl, mode),
+                "color": self._section_color(label).name(),
+                "selected": sl.index == self.slide_list.currentRow(),
+            })
+        return {
+            "schedule": schedule,
+            "slides": slides,
+            "song_title": self._song_title_for_current(),
+            "schedule_row": current_row,
+            "slide_row": self.slide_list.currentRow(),
+            "slide_count": len(self._slides),
+            "blanked": dict(self._blanked),
+            "secondary_enabled": bool(self._settings.secondary_enabled),
+            "view_mode": mode,
+        }
+
+    def select_schedule_row(self, row: int) -> None:
+        if 0 <= row < len(self._schedule_ids):
+            self.schedule_list.setCurrentRow(row)
+
+    def select_slide_row(self, row: int) -> None:
+        if 0 <= row < self.slide_list.count():
+            self.slide_list.setCurrentRow(row)
 
     def refresh(self) -> None:
         self._refresh_schedule_list()
@@ -549,8 +602,8 @@ class PresentationPage(QWidget):
             self.slide_list.blockSignals(False)
             self._refresh_preview(self._empty_payload())
             self.current_meta.setText("Schedule is empty - add songs from Song Library")
-            if self.isVisible():
-                self.live_cleared.emit()
+            self.live_cleared.emit()
+            self.state_changed.emit()
             return
 
         self.schedule_list.blockSignals(True)
@@ -569,6 +622,7 @@ class PresentationPage(QWidget):
                 select_row = 0
         select_row = max(0, min(len(self._schedule_ids) - 1, int(select_row)))
         self.schedule_list.setCurrentRow(select_row)
+        self.state_changed.emit()
 
     def _on_schedule_row_changed(self, row: int) -> None:
         if row < 0 or row >= len(self._schedule_ids):
@@ -710,6 +764,7 @@ class PresentationPage(QWidget):
         self.slide_list.doItemsLayout()
         new_max = scrollbar.maximum()
         scrollbar.setValue(int(round(ratio * new_max)) if new_max > 0 else 0)
+        self.state_changed.emit()
 
     def _rebuild_slides(self, *_args) -> None:
         self.slide_list.stop_smooth_scroll()
@@ -719,6 +774,7 @@ class PresentationPage(QWidget):
             self.slide_list.clear()
             self.slide_list.blockSignals(False)
             self._refresh_preview(self._empty_payload())
+            self.state_changed.emit()
             return
         song = self.song_service.get_song(self._current_song_id)
         if not song:
@@ -727,6 +783,7 @@ class PresentationPage(QWidget):
             self.slide_list.clear()
             self.slide_list.blockSignals(False)
             self._refresh_preview(self._empty_payload())
+            self.state_changed.emit()
             return
         self._slides = build_slides_for_song(song, lines_per_slide=self._selected_lines_per_slide())
         mode = self._slide_view_mode()
@@ -749,12 +806,15 @@ class PresentationPage(QWidget):
             if hasattr(self, "section_label_preview"):
                 self.section_label_preview.setText("")
             self._refresh_preview(self._empty_payload())
+        self.state_changed.emit()
 
     def _emit_current(self) -> None:
         payload = self.current_payload()
         self._refresh_preview(payload)
-        if self.isVisible():
-            self.live_state_changed.emit(payload)
+        # Always publish, even when the main window is on another tab or behind
+        # another app — the floating PiP window can drive the live output.
+        self.live_state_changed.emit(payload)
+        self.state_changed.emit()
 
     def _on_slide_changed(self, row: int) -> None:
         if row < 0 or row >= len(self._slides):
@@ -788,8 +848,8 @@ class PresentationPage(QWidget):
         cleared.update({"section": "", "text": "", "index": -1})
         self._refresh_preview(cleared)
         self.current_meta.setText((self.current_meta.text().split(" | ")[0]) + " | (cleared)")
-        if self.isVisible():
-            self.live_cleared.emit()
+        self.live_cleared.emit()
+        self.state_changed.emit()
 
     def current_payload(self) -> dict:
         row = self.slide_list.currentRow()
@@ -898,6 +958,7 @@ class PresentationPage(QWidget):
         self.secondary_blank_btn.setEnabled(enabled)
         self._sync_preview_visibility_panels()
         self._refresh_preview()
+        self.state_changed.emit()
 
     def _empty_payload(self) -> dict:
         return {"title": "", "author": "", "section": "", "section_type": "", "text": "", "index": -1, "total": len(self._slides)}
