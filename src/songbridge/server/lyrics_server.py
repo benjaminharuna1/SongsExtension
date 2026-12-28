@@ -54,6 +54,7 @@ DISPLAY_HTML = r"""<!doctype html>
   </div>
   <div class="preview-info" id="preview-info"></div>
   <script>
+    const DISPLAY_ID = {{ display_id | tojson }};
     const titleEl = document.getElementById('title');
     const sectionEl = document.getElementById('section');
     const textEl = document.getElementById('text');
@@ -255,13 +256,16 @@ DISPLAY_HTML = r"""<!doctype html>
     function render(payload) {
       payload = payload || {};
       window.__last = payload;
-      const cfg = payload.config || {};
+      const configs = payload.configs || {};
+      const cfg = configs[DISPLAY_ID] || payload.config || {};
+      const isBlanked = !!(payload.blanked && payload.blanked[DISPLAY_ID])
+        || (DISPLAY_ID === 'secondary' && payload.secondary_enabled === false);
       applyConfig(cfg);
-      const text = payload.text || '';
+      const text = isBlanked ? '' : (payload.text || '');
       const showTitle = isOn(cfg.show_title);
       const showSection = isOn(cfg.show_section_label);
-      titleEl.textContent = (showTitle ? (payload.title || '') : '');
-      sectionEl.textContent = (showSection ? (payload.section || '') : '');
+      titleEl.textContent = (!isBlanked && showTitle ? (payload.title || '') : '');
+      sectionEl.textContent = (!isBlanked && showSection ? (payload.section || '') : '');
       textEl.textContent = text;
       titleEl.style.display = (text && showTitle && titleEl.textContent) ? 'block' : 'none';
       sectionEl.style.display = (text && showSection && sectionEl.textContent) ? 'block' : 'none';
@@ -314,8 +318,9 @@ _TEMPLATE_APP = Flask(__name__)
 _DISPLAY_TEMPLATE = _TEMPLATE_APP.jinja_env.from_string(DISPLAY_HTML)
 
 
-def render_display_html(state: dict[str, Any], preview: bool = False) -> str:
-    return _DISPLAY_TEMPLATE.render(initial_state=state, preview_mode=preview)
+def render_display_html(state: dict[str, Any], preview: bool = False, display: str = "primary") -> str:
+    display_id = "secondary" if display == "secondary" else "primary"
+    return _DISPLAY_TEMPLATE.render(initial_state=state, preview_mode=preview, display_id=display_id)
 
 
 def _default_config() -> dict[str, Any]:
@@ -348,7 +353,26 @@ def _default_config() -> dict[str, Any]:
 
 
 def _default_state() -> dict[str, Any]:
-    return {"title": "", "author": "", "section": "", "section_type": "", "text": "", "index": -1, "total": 0, "config": _default_config()}
+    return {
+        "title": "",
+        "author": "",
+        "section": "",
+        "section_type": "",
+        "text": "",
+        "index": -1,
+        "total": 0,
+        "config": _default_config(),
+        "configs": {"primary": _default_config(), "secondary": _default_config()},
+        "secondary_enabled": True,
+        "blanked": {"primary": False, "secondary": False},
+    }
+
+
+_STATE_META_KEYS = frozenset({"config", "configs", "secondary_enabled", "blanked"})
+
+
+def _display_key(display: str) -> str:
+    return "secondary" if display == "secondary" else "primary"
 
 
 @dataclass
@@ -357,6 +381,11 @@ class LyricsServer:
     port: int = 8765
     _state: dict[str, Any] = field(default_factory=_default_state)
     _config: dict[str, Any] = field(default_factory=_default_config)
+    _configs: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: {"primary": _default_config(), "secondary": _default_config()}
+    )
+    _secondary_enabled: bool = True
+    _blanked: dict[str, bool] = field(default_factory=lambda: {"primary": False, "secondary": False})
     _thread: threading.Thread | None = None
     _socketio: SocketIO | None = None
     _app: Flask | None = None
@@ -373,11 +402,19 @@ class LyricsServer:
 
         @app.get("/")
         def index():
-            return render_display_html(self._state)
+            return render_display_html(self._state, display="primary")
 
         @app.get("/display")
         def display():
-            return render_display_html(self._state)
+            return render_display_html(self._state, display="primary")
+
+        @app.get("/display/primary")
+        def display_primary():
+            return render_display_html(self._state, display="primary")
+
+        @app.get("/display/secondary")
+        def display_secondary():
+            return render_display_html(self._state, display="secondary")
 
         @app.get("/health")
         def health():
@@ -422,7 +459,18 @@ class LyricsServer:
 
     @property
     def url(self) -> str:
+        return self.primary_url
+
+    @property
+    def primary_url(self) -> str:
         return f"http://{self.host}:{self.port}/display"
+
+    @property
+    def secondary_url(self) -> str:
+        return f"http://{self.host}:{self.port}/display/secondary"
+
+    def url_for(self, display: str) -> str:
+        return self.secondary_url if display == "secondary" else self.primary_url
 
     @property
     def is_running(self) -> bool:
@@ -434,7 +482,7 @@ class LyricsServer:
         self.error = None
         self._failed.clear()
         self._started.clear()
-        self._state = {**_default_state(), "config": {**_default_config(), **self._config}}
+        self._state = {**_default_state(), **self._meta_state()}
         self._build()
         assert self._app is not None
         assert self._socketio is not None
@@ -470,11 +518,21 @@ class LyricsServer:
                 except queue.Empty:
                     pass
 
-    def set_config(self, config: dict[str, Any]) -> None:
-        self._config = {**_default_config(), **(config or {})}
-        # Preserve current slide/content; only update config.
-        current = {k: v for k, v in self._state.items() if k != "config"}
-        self._state = {**_default_state(), **current, "config": self._config}
+    def _meta_state(self) -> dict[str, Any]:
+        return {
+            "config": dict(self._configs["primary"]),
+            "configs": {
+                "primary": dict(self._configs["primary"]),
+                "secondary": dict(self._configs["secondary"]),
+            },
+            "secondary_enabled": bool(self._secondary_enabled),
+            "blanked": dict(self._blanked),
+        }
+
+    def _sync_state(self) -> None:
+        # Preserve current slide/content; only refresh display configs and flags.
+        current = {k: v for k, v in self._state.items() if k not in _STATE_META_KEYS}
+        self._state = {**_default_state(), **current, **self._meta_state()}
         self._notify_subscribers()
         if self._socketio is not None:
             try:
@@ -482,10 +540,36 @@ class LyricsServer:
             except Exception:
                 pass
 
+    def set_config(self, config: dict[str, Any], display: str = "primary") -> None:
+        key = _display_key(display)
+        self._configs[key] = {**_default_config(), **(config or {})}
+        if key == "primary":
+            self._config = self._configs["primary"]
+        self._sync_state()
+
+    def set_display_configs(
+        self, configs: dict[str, dict[str, Any]], secondary_enabled: bool | None = None
+    ) -> None:
+        configs = configs or {}
+        self._configs["primary"] = {**_default_config(), **(configs.get("primary") or {})}
+        self._configs["secondary"] = {**_default_config(), **(configs.get("secondary") or {})}
+        self._config = self._configs["primary"]
+        if secondary_enabled is not None:
+            self._secondary_enabled = bool(secondary_enabled)
+        self._sync_state()
+
+    def set_secondary_enabled(self, enabled: bool) -> None:
+        self._secondary_enabled = bool(enabled)
+        self._sync_state()
+
+    def set_blanked(self, display: str, blanked: bool) -> None:
+        self._blanked[_display_key(display)] = bool(blanked)
+        self._sync_state()
+
     def publish(self, payload: dict[str, Any]) -> None:
-        base = {k: v for k, v in self._state.items() if k != "config"}
+        base = {k: v for k, v in self._state.items() if k not in _STATE_META_KEYS}
         merged = {**_default_state(), **base, **(payload or {})}
-        merged["config"] = self._config
+        merged.update(self._meta_state())
         self._state = merged
         self._notify_subscribers()
         if self._socketio is not None:
