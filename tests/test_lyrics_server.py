@@ -16,10 +16,10 @@ def test_preview_display_html_matches_live_page_without_network():
     }
     live_html = render_display_html(state, preview=False)
     preview_html = render_display_html(state, preview=True)
-    assert "socket.io.min.js" in live_html
-    assert "setInterval(poll" in live_html
+    assert "https://cdn.socket.io" not in live_html
+    assert "new EventSource('/events')" in live_html
+    assert "setInterval(poll, 250)" in live_html
     assert "repeating-conic-gradient" not in live_html
-    assert "socket.io.min.js" not in preview_html
     assert "setInterval(poll" not in preview_html
     assert "repeating-conic-gradient" in preview_html
     # Safe margins are visible in preview via a guide and readout, hidden on live output.

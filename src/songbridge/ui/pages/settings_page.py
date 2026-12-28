@@ -55,14 +55,11 @@ class SettingsPage(QWidget):
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
 
-        preview_label = QLabel("Live output preview (demo text)")
-        preview_label.setObjectName("Muted")
-        root.addWidget(preview_label)
-        self.preview = LiveDisplayPreview()
-        self.preview.setFixedHeight(260)
-        self.preview.setToolTip("Live output preview using the current settings.")
-        root.addWidget(self.preview)
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        root.addLayout(body, 1)
 
+        # Left: editable settings fields (scrollable)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -162,14 +159,28 @@ class SettingsPage(QWidget):
 
         content_layout.addLayout(form)
 
-        hint = QLabel("Tip: set Background color to 'transparent' for vMix overlay. The display renders at the target resolution (scaled to fit the browser window), and safe margins are percentages of that target size. Changes apply live to the output and preview; click Save Settings to keep them. Host/port changes apply after restarting the app.")
+        hint = QLabel("Tip: set Background color to 'transparent' for vMix overlay. The display renders at the target resolution (scaled to fit the browser window), and safe margins are percentages of that target size. Every change is applied live to the preview and vMix output and saved automatically — no restart needed for display settings. Only server host/port changes take effect after restarting the app.")
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         content_layout.addWidget(hint)
         content_layout.addStretch(1)
 
         scroll.setWidget(content)
-        root.addWidget(scroll, 1)
+        body.addWidget(scroll, 3)
+
+        # Right: live output preview stays visible while editing the form on the left.
+        preview_col = QVBoxLayout()
+        preview_col.setSpacing(6)
+        preview_label = QLabel("Live output preview (demo text)")
+        preview_label.setObjectName("Muted")
+        preview_col.addWidget(preview_label)
+        self.preview = LiveDisplayPreview()
+        self.preview.setMinimumSize(360, 260)
+        self.preview.setToolTip("Live output preview using the current settings.")
+        preview_col.addWidget(self.preview, 1)
+        preview_panel = QWidget()
+        preview_panel.setLayout(preview_col)
+        body.addWidget(preview_panel, 2)
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("Muted")
@@ -210,10 +221,15 @@ class SettingsPage(QWidget):
         self.align_combo.currentTextChanged.connect(self._update_preview)
         for widget in (self.font_family_edit, self.text_color, self.title_color, self.section_color, self.bg_color):
             widget.textChanged.connect(self._update_preview)
-        self._update_preview()
+        self._update_preview(persist=False)
 
-    def _update_preview(self, *_args) -> None:
+    def _update_preview(self, *_args, persist: bool = True) -> None:
         settings = self._collect_settings()
+        self._settings = settings
+        if persist:
+            # Keep each edit immediately so no restart or manual Save is required.
+            save_settings(settings)
+            self.status_label.setText("Changes applied live and saved.")
         state = dict(DEMO_PAYLOAD)
         state["config"] = display_config_from_settings(settings)
         self.preview.set_state(state)
@@ -258,7 +274,7 @@ class SettingsPage(QWidget):
         self.section_color.setText(s.section_color)
         self.bg_color.setText(s.background_color)
         self._update_pending_url()
-        self._update_preview()
+        self._update_preview(persist=False)
 
     def _computed_url(self) -> str:
         host = self.host_edit.text().strip() or "127.0.0.1"
@@ -302,7 +318,9 @@ class SettingsPage(QWidget):
         return self._settings
 
     def _collect_settings(self) -> AppSettings:
-        s = AppSettings(**vars(self._settings))
+        # Start from disk so settings managed elsewhere (window size, default lines
+        # per slide) are never overwritten by an auto-save from this form.
+        s = load_settings()
         s.server_host = self.host_edit.text().strip() or "127.0.0.1"
         s.server_port = int(self.port_spin.value())
         s.show_title = self.show_title_check.isChecked()

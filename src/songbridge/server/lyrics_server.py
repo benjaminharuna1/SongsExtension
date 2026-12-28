@@ -1,10 +1,13 @@
 ﻿from __future__ import annotations
 
+import json
+import queue
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from flask import Flask, jsonify, render_template_string
+from flask import Flask, Response, jsonify, render_template_string, stream_with_context
 from flask_socketio import SocketIO
 
 
@@ -47,9 +50,6 @@ DISPLAY_HTML = r"""<!doctype html>
     </div>
   </div>
   <div class="preview-info" id="preview-info"></div>
-  {% if not preview_mode %}
-  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
-  {% endif %}
   <script>
     const titleEl = document.getElementById('title');
     const sectionEl = document.getElementById('section');
@@ -174,28 +174,32 @@ DISPLAY_HTML = r"""<!doctype html>
     window.addEventListener('resize', fitStage);
     {% if not preview_mode %}
 
-    let socketOk = false;
-    try {
-      if (typeof io !== 'undefined') {
-        const socket = io({ timeout: 2000, reconnectionAttempts: 5 });
-        socket.on('connect', () => { socketOk = true; });
-        socket.on('disconnect', () => { socketOk = false; });
-        socket.on('state', render);
-        socket.on('slide', render);
+    // Local push + polling; no external CDN or internet connection is needed,
+    // so style and slide edits appear immediately even offline.
+    let lastStateKey = JSON.stringify(initial);
+    function applyState(state) {
+      if (!state) return;
+      const key = JSON.stringify(state);
+      if (key !== lastStateKey) {
+        lastStateKey = key;
+        render(state);
       }
-    } catch (e) { socketOk = false; }
-
+    }
+    try {
+      const events = new EventSource('/events');
+      events.onmessage = (e) => {
+        try { applyState(JSON.parse(e.data)); } catch (err) { }
+      };
+    } catch (e) { }
     async function poll() {
-      if (socketOk) return;
       try {
         const res = await fetch('/health', { cache: 'no-store' });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.state) render(data.state);
-        }
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.state) applyState(data.state);
       } catch (e) { }
     }
-    setInterval(poll, 500);
+    setInterval(poll, 250);
     {% endif %}
   </script>
 </body>
@@ -248,6 +252,8 @@ class LyricsServer:
     _app: Flask | None = None
     _started: threading.Event = field(default_factory=threading.Event)
     _failed: threading.Event = field(default_factory=threading.Event)
+    _subscribers: list[queue.Queue] = field(default_factory=list, repr=False, compare=False)
+    _subscribers_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
     error: str | None = None
 
     def _build(self) -> None:
@@ -265,7 +271,37 @@ class LyricsServer:
 
         @app.get("/health")
         def health():
-            return jsonify({"ok": True, "state": self._state, "config": self._config})
+            response = jsonify({"ok": True, "state": self._state, "config": self._config})
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        @app.get("/events")
+        def events():
+            subscriber: queue.Queue = queue.Queue(maxsize=8)
+            with self._subscribers_lock:
+                self._subscribers.append(subscriber)
+
+            def stream():
+                try:
+                    yield "retry: 1000\n\n"
+                    yield f"data: {json.dumps(self._state)}\n\n"
+                    while True:
+                        try:
+                            state = subscriber.get(timeout=15)
+                        except queue.Empty:
+                            yield ": keep-alive\n\n"
+                            continue
+                        yield f"data: {json.dumps(state)}\n\n"
+                finally:
+                    with self._subscribers_lock:
+                        if subscriber in self._subscribers:
+                            self._subscribers.remove(subscriber)
+
+            return Response(
+                stream_with_context(stream()),
+                mimetype="text/event-stream",
+                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+            )
 
         @socketio.on("connect")
         def on_connect():
@@ -306,16 +342,30 @@ class LyricsServer:
         self._thread.start()
         # give it a moment to fail fast (port in use etc.)
         self._started.wait(timeout=1.0)
-        import time
         time.sleep(0.3)
         if self._failed.is_set() and self.error:
             raise RuntimeError(self.error)
+
+    def _notify_subscribers(self) -> None:
+        state = self._state
+        with self._subscribers_lock:
+            subscribers = list(self._subscribers)
+        for subscriber in subscribers:
+            try:
+                subscriber.put_nowait(state)
+            except queue.Full:
+                try:
+                    subscriber.get_nowait()
+                    subscriber.put_nowait(state)
+                except queue.Empty:
+                    pass
 
     def set_config(self, config: dict[str, Any]) -> None:
         self._config = {**_default_config(), **(config or {})}
         # Preserve current slide/content; only update config.
         current = {k: v for k, v in self._state.items() if k != "config"}
         self._state = {**_default_state(), **current, "config": self._config}
+        self._notify_subscribers()
         if self._socketio is not None:
             try:
                 self._socketio.emit("state", self._state)
@@ -327,6 +377,7 @@ class LyricsServer:
         merged = {**_default_state(), **base, **(payload or {})}
         merged["config"] = self._config
         self._state = merged
+        self._notify_subscribers()
         if self._socketio is not None:
             try:
                 self._socketio.emit("state", self._state)

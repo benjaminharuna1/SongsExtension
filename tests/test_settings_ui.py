@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-gpu-compositing --no-sandbox")
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
+from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea
 
 from songbridge.config.settings import display_config_from_settings, load_settings
@@ -110,3 +112,66 @@ def test_settings_page_save_syncs_to_disk_and_lyrics_server(qapp, tmp_path: Path
     assert data["state"]["config"]["safe_margin_left_pct"] == 10
     assert data["state"]["config"]["lyrics_font_size_px"] == 90
     assert data["state"]["text"] == "Line 1"
+
+
+def test_preview_sits_to_the_right_of_edit_fields(qapp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("songbridge.config.settings.settings_path", lambda: tmp_path / "settings.json")
+    page = SettingsPage()
+    page.resize(1280, 800)
+    page.show()
+    qapp.processEvents()
+
+    scroll = page.findChild(QScrollArea)
+    assert scroll is not None
+    fields_right = scroll.mapToGlobal(QPoint(scroll.width(), 0)).x()
+    preview_left = page.preview.mapToGlobal(QPoint(0, 0)).x()
+    assert preview_left >= fields_right
+    assert page.preview.width() >= 360
+    assert page.preview.height() >= 260
+
+
+def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    target = tmp_path / "settings.json"
+    monkeypatch.setattr("songbridge.config.settings.settings_path", lambda: target)
+    page = SettingsPage(server_url="http://127.0.0.1:8765/display")
+    page.resize(1280, 800)
+    page.show()
+    qapp.processEvents()
+
+    for _ in range(20):
+        qapp.processEvents()
+        if page.preview._view._loaded:
+            break
+        time.sleep(0.05)
+
+    page.lyrics_size.setValue(123)
+    page.text_color.setText("#123456")
+    page.font_family_edit.setText("Georgia")
+
+    preview_cfg = page.preview.state()["config"]
+    assert preview_cfg["lyrics_font_size_px"] == 123
+    assert preview_cfg["text_color"] == "#123456"
+    assert preview_cfg["font_family"] == "Georgia"
+
+    # When WebEngine has finished loading, verify the rendered DOM styles too.
+    if page.preview._view._loaded:
+        result = []
+        page.preview._view.page().runJavaScript(
+            "JSON.stringify({size: document.getElementById('text').style.fontSize,"
+            " color: document.getElementById('text').style.color,"
+            " family: document.getElementById('text').style.fontFamily})",
+            result.append,
+        )
+        for _ in range(20):
+            qapp.processEvents()
+            time.sleep(0.05)
+        assert '"size":"123px"' in result[-1]
+        assert '"color":"rgb(18, 52, 86)"' in result[-1]
+        assert '"family":"Georgia"' in result[-1]
+
+    # Persisted immediately, with no Save Settings click and no restart.
+    saved = load_settings(target)
+    assert saved.lyrics_font_size_px == 123
+    assert saved.text_color == "#123456"
+    assert saved.font_family == "Georgia"
+    assert page.current_settings().lyrics_font_size_px == 123
