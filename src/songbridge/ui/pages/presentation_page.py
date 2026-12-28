@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from songbridge.config.settings import AppSettings, display_config_from_settings
+from songbridge.config.settings import AppSettings, display_config_from_settings, display_configs_from_settings
 from songbridge.models.slide import Slide
 from songbridge.services.category_service import CategoryService
 from songbridge.services.display_preference_service import DisplayPreferenceService, lines_options, lines_option_label
@@ -95,6 +95,8 @@ class PresentationPage(QWidget):
     live_cleared = Signal()
     default_lines_changed = Signal(int)
     song_edited = Signal(int)
+    blank_display_changed = Signal(str, bool)
+    preview_visibility_changed = Signal(str, bool)
 
     def __init__(
         self,
@@ -104,13 +106,16 @@ class PresentationPage(QWidget):
         parent: QWidget | None = None,
         settings: AppSettings | None = None,
         display_preference_service: DisplayPreferenceService | None = None,
+        secondary_url: str = "",
     ) -> None:
         super().__init__(parent)
         self.song_service = song_service
         self.category_service = category_service
         self.display_pref_service = display_preference_service or DisplayPreferenceService(song_service.db_path)
         self._server_url = server_url
+        self._secondary_url = secondary_url
         self._settings = settings or AppSettings()
+        self._blanked = {"primary": False, "secondary": False}
         self._current_song_id: int | None = None
         self._schedule_ids: list[int] = []
         self._slides: list[Slide] = []
@@ -124,11 +129,26 @@ class PresentationPage(QWidget):
         title = QLabel("Presentation")
         title.setObjectName("PageTitle")
         title_col.addWidget(title)
-        self.subtitle = QLabel(self._subtitle_text(server_url))
+        self.subtitle = QLabel(self._subtitle_text())
         self.subtitle.setObjectName("Muted")
         self.subtitle.setWordWrap(True)
-        self.subtitle.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         title_col.addWidget(self.subtitle)
+
+        urls_row = QHBoxLayout()
+        urls_row.setSpacing(8)
+        self.primary_url_label = QLabel(f"Primary: {server_url or '(server not started)'}")
+        self.primary_url_label.setObjectName("Muted")
+        self.primary_url_label.setWordWrap(False)
+        self.primary_url_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.secondary_url_label = QLabel(f"Secondary: {secondary_url or '(no secondary URL)'}")
+        self.secondary_url_label.setObjectName("Muted")
+        self.secondary_url_label.setWordWrap(False)
+        self.secondary_url_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        urls_row.addWidget(self.primary_url_label)
+        urls_row.addWidget(QLabel("|"))
+        urls_row.addWidget(self.secondary_url_label)
+        urls_row.addStretch(1)
+        title_col.addLayout(urls_row)
         header.addLayout(title_col, 1)
 
         self.add_songs_btn = QPushButton("Add Songs")
@@ -280,34 +300,114 @@ class PresentationPage(QWidget):
         self.current_meta.setObjectName("Muted")
         right_l.addWidget(self.current_meta)
 
-        preview_caption = QLabel("Live output preview")
+        preview_bar = QHBoxLayout()
+        preview_bar.setSpacing(6)
+        preview_caption = QLabel("Live output previews")
         preview_caption.setObjectName("Muted")
-        right_l.addWidget(preview_caption)
+        preview_bar.addWidget(preview_caption)
+        preview_bar.addStretch(1)
+        self.show_primary_btn = QPushButton("Show Primary")
+        self.show_primary_btn.setProperty("secondary", True)
+        self.show_primary_btn.clicked.connect(lambda: self.set_preview_visible("primary", True))
+        self.show_secondary_btn = QPushButton("Show Secondary")
+        self.show_secondary_btn.setProperty("secondary", True)
+        self.show_secondary_btn.clicked.connect(lambda: self.set_preview_visible("secondary", True))
+        preview_bar.addWidget(self.show_primary_btn)
+        preview_bar.addWidget(self.show_secondary_btn)
+        right_l.addLayout(preview_bar)
 
-        preview_card = QFrame()
-        preview_card.setObjectName("Card")
-        preview_layout = QVBoxLayout(preview_card)
-        preview_layout.setContentsMargins(0, 0, 0, 0)
-        self.preview = LiveDisplayPreview()
-        self.preview.setMinimumHeight(320)
-        preview_layout.addWidget(self.preview)
-        right_l.addWidget(preview_card, 1)
+        self.preview_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.preview_splitter.setChildrenCollapsible(False)
+        right_l.addWidget(self.preview_splitter, 1)
+
+        def make_preview_panel(display: str) -> tuple[QFrame, LiveDisplayPreview, QPushButton, QPushButton, QLabel]:
+            card = QFrame()
+            card.setObjectName("Card")
+            card_l = QVBoxLayout(card)
+            card_l.setContentsMargins(0, 0, 0, 0)
+            card_l.setSpacing(4)
+
+            header = QHBoxLayout()
+            header.setContentsMargins(10, 6, 10, 2)
+            header.setSpacing(6)
+            caption = QLabel("Primary display" if display == "primary" else "Secondary display")
+            caption.setObjectName("Muted")
+            header.addWidget(caption)
+            header.addStretch(1)
+            blank_btn = QPushButton("Blank")
+            blank_btn.setProperty("secondary", True)
+            blank_btn.setCheckable(True)
+            blank_btn.setToolTip(f"Blank or unblank the {display} browser output without affecting the other display.")
+            blank_btn.toggled.connect(lambda checked, d=display: self._on_blank_toggled(d, checked))
+            close_btn = QPushButton("Close")
+            close_btn.setProperty("secondary", True)
+            close_btn.setToolTip(f"Hide the {display} preview panel (the browser output keeps running).")
+            close_btn.clicked.connect(lambda _=False, d=display: self.set_preview_visible(d, False))
+            header.addWidget(blank_btn)
+            header.addWidget(close_btn)
+            card_l.addLayout(header)
+
+            preview = LiveDisplayPreview()
+            preview.setMinimumHeight(120)
+            card_l.addWidget(preview, 1)
+            return card, preview, blank_btn, close_btn, caption
+
+        self.primary_panel, self.preview, self.primary_blank_btn, self.primary_close_btn, self.primary_caption = make_preview_panel("primary")
+        self.secondary_panel, self.secondary_preview, self.secondary_blank_btn, self.secondary_close_btn, self.secondary_caption = make_preview_panel("secondary")
+        self.preview_splitter.addWidget(self.primary_panel)
+        self.preview_splitter.addWidget(self.secondary_panel)
+        self.preview_splitter.setSizes([300, 300])
+
         splitter.addWidget(right)
-
         splitter.setSizes([320, 320, 640])
+        self._sync_preview_visibility_panels()
         self._refresh_schedule_list()
 
     @staticmethod
-    def _subtitle_text(url: str) -> str:
+    def _subtitle_text(url: str = "") -> str:
         return (
             "Build a schedule, preview slides, and control live output. "
-            "Add songs with Add Songs or from the Song Library. vMix Browser source URL: " + (url or "(server not started)")
+            "Add songs with Add Songs or from the Song Library."
         )
 
     def set_server_url(self, url: str) -> None:
         self._server_url = url
-        self.subtitle.setText(self._subtitle_text(url))
-        self.subtitle.setToolTip(self._server_url)
+        self.primary_url_label.setText(f"Primary: {url or '(server not started)'}")
+        self.primary_url_label.setToolTip(url)
+
+    def set_secondary_url(self, url: str) -> None:
+        self._secondary_url = url
+        self.secondary_url_label.setText(f"Secondary: {url or '(no secondary URL)'}")
+        self.secondary_url_label.setToolTip(url)
+
+    def _sync_preview_visibility_panels(self) -> None:
+        for display, card, preview, show_btn in (
+            ("primary", self.primary_panel, self.preview, self.show_primary_btn),
+            ("secondary", self.secondary_panel, self.secondary_preview, self.show_secondary_btn),
+        ):
+            visible = bool(getattr(self._settings, f"presentation_show_{display}_preview", True))
+            card.setVisible(visible)
+            preview.set_active(visible)
+            show_btn.setVisible(not visible)
+
+    def set_preview_visible(self, display: str, visible: bool) -> None:
+        key = "secondary" if display == "secondary" else "primary"
+        card = self.primary_panel if key == "primary" else self.secondary_panel
+        preview = self.preview if key == "primary" else self.secondary_preview
+        show_btn = self.show_primary_btn if key == "primary" else self.show_secondary_btn
+        card.setVisible(visible)
+        preview.set_active(visible)
+        show_btn.setVisible(not visible)
+        setattr(self._settings, f"presentation_show_{key}_preview", visible)
+        self.preview_visibility_changed.emit(key, bool(visible))
+
+    def _on_blank_toggled(self, display: str, blanked: bool) -> None:
+        key = "secondary" if display == "secondary" else "primary"
+        self._blanked[key] = bool(blanked)
+        btn = self.primary_blank_btn if key == "primary" else self.secondary_blank_btn
+        btn.setText("Unblank" if blanked else "Blank")
+        self._refresh_preview()
+        self.blank_display_changed.emit(key, bool(blanked))
 
     def refresh(self) -> None:
         self._refresh_schedule_list()
@@ -793,6 +893,10 @@ class PresentationPage(QWidget):
 
     def set_display_settings(self, settings: AppSettings) -> None:
         self._settings = settings
+        enabled = bool(settings.secondary_enabled)
+        self.secondary_caption.setText("Secondary display" if enabled else "Secondary display (disabled)")
+        self.secondary_blank_btn.setEnabled(enabled)
+        self._sync_preview_visibility_panels()
         self._refresh_preview()
 
     def _empty_payload(self) -> dict:
@@ -803,5 +907,9 @@ class PresentationPage(QWidget):
         state.setdefault("title", "")
         state.setdefault("section", "")
         state.setdefault("text", "")
-        state["config"] = display_config_from_settings(self._settings)
-        self.preview.set_state(state)
+        configs = display_configs_from_settings(self._settings)
+        state["configs"] = configs
+        state["secondary_enabled"] = bool(self._settings.secondary_enabled)
+        state["blanked"] = dict(self._blanked)
+        for display, preview in (("primary", self.preview), ("secondary", self.secondary_preview)):
+            preview.set_state({**state, "config": configs[display]}, display=display)

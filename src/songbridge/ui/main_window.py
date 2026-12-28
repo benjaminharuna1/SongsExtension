@@ -87,6 +87,7 @@ class MainWindow(QMainWindow):
             server_url=self.lyrics_server.url,
             settings=self.settings,
             display_preference_service=self.display_pref_service,
+            secondary_url=self.lyrics_server.secondary_url,
         )
         self.settings_page = SettingsPage(
             server_url=self.lyrics_server.url,
@@ -116,17 +117,17 @@ class MainWindow(QMainWindow):
         info_col = QVBoxLayout()
         info_col.setContentsMargins(0, 0, 0, 0)
         info_col.setSpacing(0)
-        self.server_label = QLabel(f"Server: {self.lyrics_server.url}")
+        self.server_label = QLabel(f"Primary: {self.lyrics_server.url}")
         self.server_label.setObjectName("Muted")
-        self.server_label.setWordWrap(True)
-        self.server_label.setMaximumWidth(320)
+        self.server_label.setWordWrap(False)
         self.server_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.server_label.setToolTip(self.lyrics_server.url)
         info_col.addWidget(self.server_label)
         self.secondary_server_label = QLabel(f"Secondary: {self.lyrics_server.secondary_url}")
         self.secondary_server_label.setObjectName("Muted")
-        self.secondary_server_label.setWordWrap(True)
-        self.secondary_server_label.setMaximumWidth(320)
+        self.secondary_server_label.setWordWrap(False)
         self.secondary_server_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.secondary_server_label.setToolTip(self.lyrics_server.secondary_url)
         info_col.addWidget(self.secondary_server_label)
         self.db_label = QLabel(f"DB: {self.db_path.name}")
         self.db_label.setObjectName("Muted")
@@ -144,6 +145,8 @@ class MainWindow(QMainWindow):
         self.library_page.song_added_to_schedule.connect(self._add_song_to_schedule)
         self.presentation_page.live_state_changed.connect(self.lyrics_server.publish)
         self.presentation_page.live_cleared.connect(self.lyrics_server.clear)
+        self.presentation_page.blank_display_changed.connect(self.lyrics_server.set_blanked)
+        self.presentation_page.preview_visibility_changed.connect(self._persist_preview_visibility)
         self.settings_page.settings_changed.connect(self._apply_live_settings)
         self.settings_page.settings_saved.connect(self._apply_settings)
         self.presentation_page.default_lines_changed.connect(self._persist_default_lines)
@@ -181,6 +184,16 @@ class MainWindow(QMainWindow):
         self.settings.default_lines_per_slide = default
         logger.info("Default lines per slide set to %s", default)
 
+    def _persist_preview_visibility(self, display: str, visible: bool) -> None:
+        latest = load_settings()
+        if display == "secondary":
+            latest.presentation_show_secondary_preview = bool(visible)
+        else:
+            latest.presentation_show_primary_preview = bool(visible)
+        save_settings(latest)
+        self.settings = latest
+        logger.info("Presentation %s preview %s", display, "shown" if visible else "closed")
+
     def _apply_display_settings(self, settings: AppSettings) -> None:
         self.lyrics_server.set_display_configs(
             display_configs_from_settings(settings), secondary_enabled=settings.secondary_enabled
@@ -209,14 +222,16 @@ class MainWindow(QMainWindow):
         current_url = self.lyrics_server.url
         configured_url = f"http://{settings.server_host}:{settings.server_port}/display"
         if configured_url != current_url:
-            self.server_label.setText(f"Server: {current_url}\n(Restart to use {configured_url})")
+            self.server_label.setText(f"Primary: {current_url}  (Restart to use {configured_url})")
+            self.server_label.setToolTip(f"{current_url}  (Restart to use {configured_url})")
             self.settings_page.set_server_url(current_url)
             self.presentation_page.set_server_url(current_url)
             self.status.showMessage(
                 f"Settings saved. Display updated now. Server URL change needs restart ({current_url} -> {configured_url}) | DB: {self.db_path}"
             )
         else:
-            self.server_label.setText(f"Server: {current_url}")
+            self.server_label.setText(f"Primary: {current_url}")
+            self.server_label.setToolTip(current_url)
             self.settings_page.set_server_url(current_url)
             self.presentation_page.set_server_url(current_url)
             secondary_state = "enabled" if settings.secondary_enabled else "disabled (blank)"
@@ -225,6 +240,7 @@ class MainWindow(QMainWindow):
                 f"Secondary: {self.lyrics_server.secondary_url} ({secondary_state}) | DB: {self.db_path}"
             )
         self.secondary_server_label.setText(f"Secondary: {self.lyrics_server.secondary_url}")
+        self.secondary_server_label.setToolTip(self.lyrics_server.secondary_url)
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         # Persist window size on exit while preserving any other saved settings.
