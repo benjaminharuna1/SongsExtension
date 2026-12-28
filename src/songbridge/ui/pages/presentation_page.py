@@ -31,6 +31,7 @@ from songbridge.services.schedule_file import save_schedule_file as write_schedu
 from songbridge.services.slide_service import build_slides_for_song, section_display_label, section_explicit_label
 from songbridge.services.song_service import SongService
 from songbridge.ui.dialogs.add_songs_dialog import AddSongsToScheduleDialog
+from songbridge.ui.dialogs.song_editor_dialog import SongEditorDialog
 from songbridge.ui.live_preview import LiveDisplayPreview
 
 
@@ -93,6 +94,7 @@ class PresentationPage(QWidget):
     live_state_changed = Signal(dict)
     live_cleared = Signal()
     default_lines_changed = Signal(int)
+    song_edited = Signal(int)
 
     def __init__(
         self,
@@ -157,6 +159,12 @@ class PresentationPage(QWidget):
         self.schedule_header = QLabel("Schedule (0)")
         schedule_header_row.addWidget(self.schedule_header)
         schedule_header_row.addStretch(1)
+        self.edit_song_btn = QPushButton("Edit Song")
+        self.edit_song_btn.setProperty("secondary", True)
+        self.edit_song_btn.setToolTip(
+            "Edit the selected song's title, metadata, and lyrics (changes apply everywhere this song is used)."
+        )
+        self.edit_song_btn.clicked.connect(self.edit_selected_schedule_song)
         self.remove_btn = QPushButton("Remove")
         self.remove_btn.setProperty("secondary", True)
         self.remove_btn.clicked.connect(self.remove_selected_schedule_song)
@@ -166,6 +174,7 @@ class PresentationPage(QWidget):
         self.down_btn = QPushButton("Down")
         self.down_btn.setProperty("secondary", True)
         self.down_btn.clicked.connect(self.move_schedule_down)
+        schedule_header_row.addWidget(self.edit_song_btn)
         schedule_header_row.addWidget(self.remove_btn)
         schedule_header_row.addWidget(self.up_btn)
         schedule_header_row.addWidget(self.down_btn)
@@ -173,6 +182,7 @@ class PresentationPage(QWidget):
 
         self.schedule_list = QListWidget()
         self.schedule_list.currentRowChanged.connect(self._on_schedule_row_changed)
+        self.schedule_list.itemDoubleClicked.connect(lambda _item: self.edit_selected_schedule_song())
         left_l.addWidget(self.schedule_list, 1)
 
         self.schedule_hint = QLabel("Click Add Songs to search and add songs, or use Song Library → Add to Schedule.")
@@ -471,6 +481,36 @@ class PresentationPage(QWidget):
             pass
         self._load_song_lines_for_current()
         self._rebuild_slides()
+
+    def edit_selected_schedule_song(self) -> None:
+        song_id = self._current_song_id
+        if not song_id:
+            QMessageBox.information(self, "Schedule", "Select a scheduled song to edit.")
+            return
+        song = self.song_service.get_song(song_id)
+        if not song:
+            QMessageBox.warning(self, "Song not found", "The selected song could not be loaded.")
+            return
+        dialog = SongEditorDialog(
+            self.category_service,
+            song=song,
+            parent=self,
+            initial_lines_per_slide=self.display_pref_service.get_lines_per_slide(song_id),
+        )
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        payload = dialog.get_payload()
+        try:
+            self.song_service.update_song(song_id, payload["data"], payload["sections"])
+            self.display_pref_service.set_lines_per_slide(song_id, payload.get("display_lines_per_slide"))
+        except Exception as exc:
+            QMessageBox.critical(self, "Could not update song", str(exc))
+            return
+        self._refresh_schedule_list(select_row=self.schedule_list.currentRow())
+        self._load_song_lines_for_current()
+        self._rebuild_slides()
+        self._emit_current()
+        self.song_edited.emit(song_id)
 
     def remove_selected_schedule_song(self) -> None:
         row = self.schedule_list.currentRow()

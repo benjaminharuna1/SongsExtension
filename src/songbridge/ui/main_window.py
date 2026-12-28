@@ -135,6 +135,7 @@ class MainWindow(QMainWindow):
         self.settings_page.settings_changed.connect(self._apply_live_settings)
         self.settings_page.settings_saved.connect(self._apply_settings)
         self.presentation_page.default_lines_changed.connect(self._persist_default_lines)
+        self.presentation_page.song_edited.connect(self._on_presentation_song_edited)
 
         presentation_index = next(i for i, (label, _page) in enumerate(self.pages) if label == "Presentation")
         self.switch_page(presentation_index)
@@ -149,6 +150,13 @@ class MainWindow(QMainWindow):
         count = self.presentation_page.schedule_count()
         logger.info("Added song '%s' (id=%s) to schedule; schedule has %s song(s)", title, song_id, count)
         self.status.showMessage(f"Added '{title}' to schedule ({count} song(s)) | DB: {self.db_path}")
+
+    def _on_presentation_song_edited(self, song_id: int) -> None:
+        self.library_page.refresh()
+        self.categories_page.refresh()
+        song = self.song_service.get_song(song_id)
+        title = song.title if song else f"#{song_id}"
+        self.status.showMessage(f"Updated '{title}' | DB: {self.db_path}")
 
     def _persist_default_lines(self, value: int) -> None:
         # Save only the default line count so unsaved live display edits stay unsaved.

@@ -222,40 +222,14 @@ class SongEditorDialog(QDialog):
         title.setObjectName("PageTitle")
         root.addWidget(title)
 
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form.setHorizontalSpacing(12)
-        form.setVerticalSpacing(8)
-
+        # Song title is always visible by default and focused when the dialog opens.
+        title_row = QHBoxLayout()
+        title_row.setSpacing(12)
+        title_row.addWidget(QLabel("Title *"))
         self.title_edit = QLineEdit()
-        self.author_edit = QLineEdit()
-        self.copyright_edit = QLineEdit()
-        self.ccli_edit = QLineEdit()
-        self.category_combo = QComboBox()
-        self.tags_edit = QLineEdit()
-        self.tags_edit.setPlaceholderText("Comma-separated tags (e.g. hymn, worship, christmas)")
-        self.notes_edit = QPlainTextEdit()
-        self.notes_edit.setMaximumHeight(70)
-        self.lines_combo = QComboBox()
-        self.lines_combo.setToolTip(
-            "Display-only setting: how many lines of each section appear on a slide. "
-            "0 shows all lines at once. Lyrics in the database are not changed."
-        )
-        for label, lines in lines_options():
-            self.lines_combo.addItem(label, lines)
-        idx = 0 if initial_lines_per_slide is None else self.lines_combo.findData(int(initial_lines_per_slide))
-        self.lines_combo.setCurrentIndex(idx if idx >= 0 else 0)
-
-        self._load_categories()
-        form.addRow("Title *", self.title_edit)
-        form.addRow("Author", self.author_edit)
-        form.addRow("Copyright", self.copyright_edit)
-        form.addRow("CCLI", self.ccli_edit)
-        form.addRow("Category", self.category_combo)
-        form.addRow("Tags", self.tags_edit)
-        form.addRow("Notes", self.notes_edit)
-        form.addRow("Lines / slide", self.lines_combo)
-        root.addLayout(form)
+        self.title_edit.setPlaceholderText("Song title")
+        title_row.addWidget(self.title_edit, 1)
+        root.addLayout(title_row)
 
         self.tabs = QTabWidget()
         root.addWidget(self.tabs, 1)
@@ -302,6 +276,46 @@ class SongEditorDialog(QDialog):
         dl.addWidget(scroll, 1)
         self.tabs.addTab(details, "Section Details")
 
+        metadata = QWidget()
+        mf = QFormLayout(metadata)
+        mf.setContentsMargins(8, 8, 8, 8)
+        mf.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        mf.setHorizontalSpacing(12)
+        mf.setVerticalSpacing(8)
+
+        self.meta_title_edit = QLineEdit()
+        self.meta_title_edit.setPlaceholderText("Song title")
+        self.title_edit.textChanged.connect(self._sync_title_to_meta)
+        self.meta_title_edit.textChanged.connect(self._sync_title_from_meta)
+        self.author_edit = QLineEdit()
+        self.copyright_edit = QLineEdit()
+        self.ccli_edit = QLineEdit()
+        self.category_combo = QComboBox()
+        self.tags_edit = QLineEdit()
+        self.tags_edit.setPlaceholderText("Comma-separated tags (e.g. hymn, worship, christmas)")
+        self.notes_edit = QPlainTextEdit()
+        self.notes_edit.setMaximumHeight(70)
+        self.lines_combo = QComboBox()
+        self.lines_combo.setToolTip(
+            "Display-only setting: how many lines of each section appear on a slide. "
+            "0 shows all lines at once. Lyrics in the database are not changed."
+        )
+        for label, lines in lines_options():
+            self.lines_combo.addItem(label, lines)
+        idx = 0 if initial_lines_per_slide is None else self.lines_combo.findData(int(initial_lines_per_slide))
+        self.lines_combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+        self._load_categories()
+        mf.addRow("Title *", self.meta_title_edit)
+        mf.addRow("Author", self.author_edit)
+        mf.addRow("Copyright", self.copyright_edit)
+        mf.addRow("CCLI", self.ccli_edit)
+        mf.addRow("Category", self.category_combo)
+        mf.addRow("Tags", self.tags_edit)
+        mf.addRow("Notes", self.notes_edit)
+        mf.addRow("Lines / slide", self.lines_combo)
+        self.tabs.addTab(metadata, "Edit Song Metadata")
+
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self._last_tab = 0
 
@@ -321,6 +335,23 @@ class SongEditorDialog(QDialog):
         else:
             self.add_section()
             self.quick_edit.setPlainText("")
+        self.title_edit.setFocus()
+
+    def showEvent(self, event) -> None:  # type: ignore[override]
+        super().showEvent(event)
+        self.title_edit.setFocus()
+
+    def _sync_title_to_meta(self, text: str) -> None:
+        if self.meta_title_edit.text() != text:
+            self.meta_title_edit.blockSignals(True)
+            self.meta_title_edit.setText(text)
+            self.meta_title_edit.blockSignals(False)
+
+    def _sync_title_from_meta(self, text: str) -> None:
+        if self.title_edit.text() != text:
+            self.title_edit.blockSignals(True)
+            self.title_edit.setText(text)
+            self.title_edit.blockSignals(False)
 
     def _load_categories(self) -> None:
         self.category_combo.clear()
@@ -357,7 +388,8 @@ class SongEditorDialog(QDialog):
             sections = self._collect_detail_sections()
             if sections:
                 self.quick_edit.setPlainText(sections_to_quick_text(sections))
-        self._last_tab = index
+        if index in (0, 1):
+            self._last_tab = index
 
     def _set_detail_sections(self, sections: list[dict]) -> None:
         while self.sections_container.count():
