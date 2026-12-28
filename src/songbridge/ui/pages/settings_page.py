@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -32,6 +32,71 @@ DEMO_PAYLOAD = {
     "index": 0,
     "total": 1,
 }
+
+
+class SystemFontComboBox(QComboBox):
+    """Dropdown of fonts installed on the system."""
+
+    def __init__(self, parent: QWidget | None = None, include_inherit: bool = False) -> None:
+        super().__init__(parent)
+        self.setEditable(False)
+        self.setMaxVisibleItems(20)
+        self.setMinimumWidth(220)
+        families = sorted(set(QFontDatabase.families()), key=str.lower)
+        if include_inherit:
+            self.addItem("Use body font", "")
+        for family in families:
+            self.addItem(family, family)
+        if not families and not include_inherit:
+            self.addItem("Arial", "Arial")
+
+    def font_family(self) -> str:
+        data = self.currentData()
+        if data is not None:
+            return str(data)
+        return self.currentText().strip()
+
+    def set_font_family(self, value: str) -> None:
+        raw = (value or "").strip()
+        if raw == "" and self.findData("") >= 0:
+            self.setCurrentIndex(self.findData(""))
+            return
+        candidates: list[str] = []
+        for part in raw.split(","):
+            clean = part.strip().strip('"').strip("'")
+            if clean:
+                candidates.append(clean)
+        for candidate in candidates:
+            index = self.findData(candidate)
+            if index < 0:
+                index = self.findText(candidate)
+            if index >= 0:
+                self.setCurrentIndex(index)
+                return
+        if raw:
+            # Keep a configured/custom family selectable even if the system font list
+            # doesn't include it (e.g. an older saved value).
+            label = candidates[0] if candidates else raw
+            index = self.findText(label)
+            if index < 0:
+                self.addItem(label, label)
+                index = self.count() - 1
+            self.setCurrentIndex(index)
+            return
+        # Empty global value: fall back to the first available system font.
+        for index in range(self.count()):
+            if self.itemData(index):
+                self.setCurrentIndex(index)
+                return
+        if self.count() > 0:
+            self.setCurrentIndex(0)
+
+    # Backwards-compatible helpers so font family can still be read/set like text.
+    def text(self) -> str:
+        return self.font_family()
+
+    def setText(self, value: str) -> None:
+        self.set_font_family(value)
 
 
 class SettingsPage(QWidget):
@@ -166,8 +231,11 @@ class SettingsPage(QWidget):
             "Position the section label independently on screen, or keep it stacked with the lyrics."
         )
 
-        self.font_family_edit = QLineEdit()
-        self.font_family_edit.setMinimumWidth(220)
+        self.font_family_combo = SystemFontComboBox()
+        self.title_font_combo = SystemFontComboBox(include_inherit=True)
+        self.section_font_combo = SystemFontComboBox(include_inherit=True)
+        # Backwards-compatible attribute; resolves to the system font dropdown.
+        self.font_family_edit = self.font_family_combo
         self.text_color = QLineEdit()
         self.title_color = QLineEdit()
         self.section_color = QLineEdit()
@@ -189,20 +257,22 @@ class SettingsPage(QWidget):
         body_form.addRow("Lyrics position", self.position_combo)
         body_form.addRow("Lyrics font size (px)", self.lyrics_size)
         body_form.addRow("Text alignment", self.align_combo)
-        body_form.addRow("Font family (CSS)", self.font_family_edit)
-        body_form.addRow("Lyrics color", self._color_row(self.text_color))
+        body_form.addRow("Lyrics font", self.font_family_combo)
+        body_form.addRow("Lyrics font color", self._color_row(self.text_color))
 
         title_form = new_section("Title")
         title_form.addRow("Title visible", self.show_title_check)
         title_form.addRow("Title position", self.title_position_combo)
+        title_form.addRow("Title font", self.title_font_combo)
         title_form.addRow("Title font size (px)", self.title_size)
-        title_form.addRow("Title color", self._color_row(self.title_color))
+        title_form.addRow("Title font color", self._color_row(self.title_color))
 
         labels_form = new_section("Labels")
         labels_form.addRow("Section label visible", self.show_section_check)
         labels_form.addRow("Section label position", self.section_position_combo)
+        labels_form.addRow("Label font", self.section_font_combo)
         labels_form.addRow("Section label font size (px)", self.section_size)
-        labels_form.addRow("Section label color", self._color_row(self.section_color))
+        labels_form.addRow("Label font color", self._color_row(self.section_color))
 
         hint = QLabel("Use the General, Body, Title, and Labels tabs to jump between settings. Set Background color to 'transparent' for vMix overlay; Lyrics position places the whole lyrics block within the safe margins, while Title and Section label can stay stacked with the lyrics or be placed independently. Every change is applied live to the preview and vMix output and saved automatically — no restart needed for display settings. Only server host/port changes take effect after restarting the app.")
         hint.setObjectName("Muted")
@@ -267,7 +337,9 @@ class SettingsPage(QWidget):
         self.position_combo.currentIndexChanged.connect(self._update_preview)
         self.title_position_combo.currentIndexChanged.connect(self._update_preview)
         self.section_position_combo.currentIndexChanged.connect(self._update_preview)
-        for widget in (self.font_family_edit, self.text_color, self.title_color, self.section_color, self.bg_color):
+        for widget in (self.font_family_combo, self.title_font_combo, self.section_font_combo):
+            widget.currentIndexChanged.connect(self._update_preview)
+        for widget in (self.text_color, self.title_color, self.section_color, self.bg_color):
             widget.textChanged.connect(self._update_preview)
         self._update_preview(persist=False)
 
@@ -322,7 +394,9 @@ class SettingsPage(QWidget):
         self.title_position_combo.setCurrentIndex(title_idx if title_idx >= 0 else 0)
         section_idx = self.section_position_combo.findData(s.section_position)
         self.section_position_combo.setCurrentIndex(section_idx if section_idx >= 0 else 0)
-        self.font_family_edit.setText(s.font_family)
+        self.font_family_combo.set_font_family(s.font_family)
+        self.title_font_combo.set_font_family(s.title_font_family)
+        self.section_font_combo.set_font_family(s.section_font_family)
         self.text_color.setText(s.text_color)
         self.title_color.setText(s.title_color)
         self.section_color.setText(s.section_color)
@@ -392,7 +466,9 @@ class SettingsPage(QWidget):
         s.lyrics_position = self.position_combo.currentData() or "bottom-center"
         s.title_position = self.title_position_combo.currentData() or STACK_WITH_LYRICS
         s.section_position = self.section_position_combo.currentData() or STACK_WITH_LYRICS
-        s.font_family = self.font_family_edit.text().strip() or "Arial, Helvetica, sans-serif"
+        s.font_family = self.font_family_combo.font_family() or "Arial, Helvetica, sans-serif"
+        s.title_font_family = self.title_font_combo.font_family()
+        s.section_font_family = self.section_font_combo.font_family()
         s.text_color = self.text_color.text().strip() or "#FFFFFF"
         s.title_color = self.title_color.text().strip() or "#F5F5F5"
         s.section_color = self.section_color.text().strip() or "#DDDDDD"

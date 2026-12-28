@@ -180,8 +180,10 @@ DISPLAY_HTML = r"""<!doctype html>
           + ' · margins T' + mTopPct + '% R' + mRightPct + '% B' + mBottomPct + '% L' + mLeftPct + '%';
       }
       fitStage();
-      titleEl.style.fontFamily = ff;
-      sectionEl.style.fontFamily = ff;
+      const titleFF = cfg.title_font_family || ff;
+      const sectionFF = cfg.section_font_family || ff;
+      titleEl.style.fontFamily = titleFF;
+      sectionEl.style.fontFamily = sectionFF;
       textEl.style.fontFamily = ff;
       titleEl.style.color = cfg.title_color || '#F5F5F5';
       sectionEl.style.color = cfg.section_color || '#DDDDDD';
@@ -321,6 +323,8 @@ def _default_config() -> dict[str, Any]:
         "title_position": "stack",
         "section_position": "stack",
         "font_family": "Arial, Helvetica, sans-serif",
+        "title_font_family": "",
+        "section_font_family": "",
         "target_width_px": 1920,
         "target_height_px": 1080,
         "safe_margin_top_pct": 5,

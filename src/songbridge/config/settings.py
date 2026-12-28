@@ -64,6 +64,8 @@ class AppSettings:
     title_position: str = "stack"  # "stack" (with lyrics) or a 9-position value
     section_position: str = "stack"  # "stack" (with lyrics) or a 9-position value
     font_family: str = "Arial, Helvetica, sans-serif"
+    title_font_family: str = ""  # empty = same as font_family
+    section_font_family: str = ""  # empty = same as font_family
     target_width_px: int = 1920
     target_height_px: int = 1080
     safe_margin_top_pct: int = 5
@@ -129,7 +131,7 @@ def load_settings(path: Path | None = None) -> AppSettings:
     data["lyrics_position"] = normalize_position(data.get("lyrics_position"))
     data["title_position"] = normalize_position(data.get("title_position"), STACK_WITH_LYRICS, allow_stack=True)
     data["section_position"] = normalize_position(data.get("section_position"), STACK_WITH_LYRICS, allow_stack=True)
-    for k in ("text_color", "title_color", "section_color", "background_color", "font_family", "theme"):
+    for k in ("text_color", "title_color", "section_color", "background_color", "font_family", "title_font_family", "section_font_family", "theme"):
         data[k] = str(data.get(k) or getattr(defaults, k))
     data["db_path"] = str(data.get("db_path") or "")
     data["window_width"] = _clamp_int(data.get("window_width"), defaults.window_width, 800, 4000)
@@ -159,6 +161,8 @@ def display_config_from_settings(settings: AppSettings) -> dict[str, Any]:
         "title_position": normalize_position(settings.title_position, STACK_WITH_LYRICS, allow_stack=True),
         "section_position": normalize_position(settings.section_position, STACK_WITH_LYRICS, allow_stack=True),
         "font_family": settings.font_family,
+        "title_font_family": settings.title_font_family,
+        "section_font_family": settings.section_font_family,
         "target_width_px": settings.target_width_px,
         "target_height_px": settings.target_height_px,
         "safe_margin_top_pct": settings.safe_margin_top_pct,

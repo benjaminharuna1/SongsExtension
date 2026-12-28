@@ -11,7 +11,8 @@ os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-gpu
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 from PySide6.QtCore import QPoint
-from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea
+from PySide6.QtGui import QFontDatabase
+from PySide6.QtWidgets import QApplication, QComboBox, QMessageBox, QScrollArea
 
 from songbridge.config.settings import POSITION_OPTIONS, display_config_from_settings, load_settings
 from songbridge.server.lyrics_server import LyricsServer
@@ -146,12 +147,27 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
 
     page.lyrics_size.setValue(123)
     page.text_color.setText("#123456")
+    page.title_color.setText("#00FF00")
+    page.section_color.setText("#FF0000")
+    page.title_font_combo.set_font_family("Georgia")
+    page.section_font_combo.set_font_family("Times New Roman")
     page.font_family_edit.setText("Georgia")
+
+    assert isinstance(page.font_family_combo, QComboBox)
+    assert page.font_family_combo.isEditable() is False
+    assert page.title_font_combo.itemData(0) == ""
+    assert page.section_font_combo.itemData(0) == ""
+    combo_fonts = {page.font_family_combo.itemData(i) for i in range(page.font_family_combo.count())}
+    assert set(QFontDatabase.families()).issubset(combo_fonts)
 
     preview_cfg = page.preview.state()["config"]
     assert preview_cfg["lyrics_font_size_px"] == 123
     assert preview_cfg["text_color"] == "#123456"
+    assert preview_cfg["section_color"] == "#FF0000"
+    assert preview_cfg["title_color"] == "#00FF00"
     assert preview_cfg["font_family"] == "Georgia"
+    assert preview_cfg["title_font_family"] == "Georgia"
+    assert preview_cfg["section_font_family"] == "Times New Roman"
 
     # When WebEngine has finished loading, verify the rendered DOM styles too.
     if page.preview._view._loaded:
@@ -159,7 +175,10 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
         page.preview._view.page().runJavaScript(
             "JSON.stringify({size: document.getElementById('text').style.fontSize,"
             " color: document.getElementById('text').style.color,"
-            " family: document.getElementById('text').style.fontFamily})",
+            " family: document.getElementById('text').style.fontFamily,"
+            " sectionColor: document.getElementById('section').style.color,"
+            " sectionFamily: document.getElementById('section').style.fontFamily,"
+            " titleFamily: document.getElementById('title').style.fontFamily})",
             result.append,
         )
         for _ in range(20):
@@ -168,12 +187,19 @@ def test_edits_apply_live_to_preview_and_autosave_without_restart(qapp, tmp_path
         assert '"size":"123px"' in result[-1]
         assert '"color":"rgb(18, 52, 86)"' in result[-1]
         assert '"family":"Georgia"' in result[-1]
+        assert '"sectionColor":"rgb(255, 0, 0)"' in result[-1]
+        assert '"sectionFamily":"Times New Roman"' in result[-1]
+        assert '"titleFamily":"Georgia"' in result[-1]
 
     # Persisted immediately, with no Save Settings click and no restart.
     saved = load_settings(target)
     assert saved.lyrics_font_size_px == 123
     assert saved.text_color == "#123456"
+    assert saved.section_color == "#FF0000"
+    assert saved.title_color == "#00FF00"
     assert saved.font_family == "Georgia"
+    assert saved.title_font_family == "Georgia"
+    assert saved.section_font_family == "Times New Roman"
     assert page.current_settings().lyrics_font_size_px == 123
 
 

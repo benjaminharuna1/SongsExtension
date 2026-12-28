@@ -19,6 +19,8 @@ def test_display_config_from_settings_defaults():
     assert cfg["safe_margin_left_pct"] == 6
     assert cfg["target_width_px"] == 1920
     assert cfg["target_height_px"] == 1080
+    assert cfg["title_font_family"] == ""
+    assert cfg["section_font_family"] == ""
 
 
 def test_target_resolution_is_clamped(tmp_path: Path):
