@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from songbridge.config.settings import AppSettings, load_settings, save_settings
+from songbridge.services.slide_service import indent_slide_lines
 
 
 class PipWindow(QWidget):
@@ -44,10 +45,14 @@ class PipWindow(QWidget):
         self._always_on_top = bool(self._settings.pip_always_on_top)
         self._schedule_expanded = bool(self._settings.pip_schedule_expanded)
         self._slide_expanded = bool(self._settings.pip_slide_expanded)
+        if self._schedule_expanded and self._slide_expanded:
+            self._schedule_expanded = False  # accordion: only one panel at a time
         self._opacity = int(self._settings.pip_opacity)
         self._expanded_height = int(self._settings.pip_height)
 
         self._last_signature: tuple | None = None
+        self._slide_rows: list[int] = []          # list row -> slide index (or -1 for a section header)
+        self._row_for_slide: dict[int, int] = {}  # slide index -> list row
         self._restoring = True
         self._save_on_close = True
         self._persist_timer = QTimer(self)
@@ -101,13 +106,19 @@ class PipWindow(QWidget):
 
         control_row = QHBoxLayout()
         control_row.setSpacing(6)
+        self.add_songs_btn = QPushButton("+ Add Songs")
+        self.add_songs_btn.setProperty("secondary", True)
+        self.add_songs_btn.setToolTip("Search and add songs to the schedule without opening the main window.")
+        self.add_songs_btn.clicked.connect(self._open_add_songs)
+        control_row.addWidget(self.add_songs_btn)
         self.prev_btn = QPushButton("Prev")
         self.prev_btn.setProperty("secondary", True)
-        self.prev_btn.clicked.connect(self._presentation.prev_slide)
+        self.prev_btn.clicked.connect(self._on_prev)
         self.next_btn = QPushButton("Next")
-        self.next_btn.clicked.connect(self._presentation.next_slide)
-        self.black_btn = QPushButton("Black/Clear")
+        self.next_btn.clicked.connect(self._on_next)
+        self.black_btn = QPushButton("Clear")
         self.black_btn.setProperty("secondary", True)
+        self.black_btn.setToolTip("Black/Clear the live output.")
         self.black_btn.clicked.connect(self._presentation.clear_live)
         self.counter_label = QLabel("0/0")
         self.counter_label.setObjectName("Muted")
@@ -125,22 +136,24 @@ class PipWindow(QWidget):
 
         self.schedule_toggle = QPushButton("Schedule")
         self.schedule_toggle.setProperty("secondary", True)
-        self.schedule_toggle.clicked.connect(lambda: self.set_schedule_expanded(not self._schedule_expanded))
+        self.schedule_toggle.clicked.connect(lambda: self._toggle_section("schedule"))
         body_l.addWidget(self.schedule_toggle)
         self.schedule_list = QListWidget()
-        self.schedule_list.setMinimumHeight(70)
+        self.schedule_list.setMinimumHeight(90)
+        self.schedule_list.setStyleSheet("QListWidget::item:selected:!active { background: #2f6fed; color: white; }")
         self.schedule_list.currentItemChanged.connect(self._on_schedule_item)
         body_l.addWidget(self.schedule_list, 1)
 
         self.slide_toggle = QPushButton("Slides")
         self.slide_toggle.setProperty("secondary", True)
-        self.slide_toggle.clicked.connect(lambda: self.set_slide_expanded(not self._slide_expanded))
+        self.slide_toggle.clicked.connect(lambda: self._toggle_section("slides"))
         body_l.addWidget(self.slide_toggle)
         self.slide_list = QListWidget()
         self.slide_list.setWordWrap(True)
         self.slide_list.setMinimumHeight(90)
+        self.slide_list.setStyleSheet("QListWidget::item:selected:!active { background: #2f6fed; color: white; }")
         self.slide_list.currentItemChanged.connect(self._on_slide_item)
-        body_l.addWidget(self.slide_list, 2)
+        body_l.addWidget(self.slide_list, 1)
 
         blank_row = QHBoxLayout()
         blank_row.setSpacing(6)
@@ -212,6 +225,27 @@ class PipWindow(QWidget):
         self.slide_list.setVisible(self._slide_expanded)
         self.schedule_toggle.setText(("v " if self._schedule_expanded else "> ") + "Schedule")
         self.slide_toggle.setText(("v " if self._slide_expanded else "> ") + "Slides")
+        if self._schedule_expanded:
+            self._sync_selection(self._presentation.control_state(), scroll_schedule=True)
+
+    def _toggle_section(self, section: str) -> None:
+        active = section if not ((section == "schedule" and self._schedule_expanded) or (section == "slides" and self._slide_expanded)) else None
+        self._set_expansion(active)
+
+    def _set_expansion(self, active: str | None) -> None:
+        """Mutually exclusive accordion: 'schedule', 'slides', or None (both collapsed)."""
+        self._schedule_expanded = active == "schedule"
+        self._slide_expanded = active == "slides"
+        self._apply_expansions()
+        self.persist()
+
+    def _on_prev(self) -> None:
+        self._set_expansion("slides")
+        self._presentation.prev_slide()
+
+    def _on_next(self) -> None:
+        self._set_expansion("slides")
+        self._presentation.next_slide()
 
     def set_compact(self, compact: bool) -> None:
         self._compact = bool(compact)
@@ -219,26 +253,40 @@ class PipWindow(QWidget):
         self.persist()
 
     def set_schedule_expanded(self, expanded: bool) -> None:
-        self._schedule_expanded = bool(expanded)
-        self._apply_expansions()
-        self.persist()
+        self._set_expansion("schedule" if expanded else None)
 
     def set_slide_expanded(self, expanded: bool) -> None:
-        self._slide_expanded = bool(expanded)
-        self._apply_expansions()
-        self.persist()
+        self._set_expansion("slides" if expanded else None)
 
-    def set_always_on_top(self, enabled: bool) -> None:
-        self._always_on_top = bool(enabled)
-        pos, size = self.pos(), self.size()
-        was_visible = self.isVisible()
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self._always_on_top)
+    def _apply_top_hint(self, enabled: bool, was_visible: bool, pos, size) -> None:
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, bool(enabled))
         if was_visible:
             self.show()
         self.move(pos)
         self.resize(size)
+
+    def set_always_on_top(self, enabled: bool) -> None:
+        self._always_on_top = bool(enabled)
+        self._apply_top_hint(self._always_on_top, self.isVisible(), self.pos(), self.size())
         self.always_on_top_check.setChecked(self._always_on_top)
         self.persist()
+
+    def _open_add_songs(self) -> None:
+        """Open the song picker above this floating window and add songs to the schedule."""
+        before = tuple((e["row"], e["song_id"]) for e in self._presentation.control_state()["schedule"])
+        was_visible, pos, size = self.isVisible(), self.pos(), self.size()
+        lowered = self._always_on_top
+        try:
+            if lowered:
+                self._apply_top_hint(False, was_visible, pos, size)
+            self._presentation.open_add_songs_dialog(parent=self)
+        finally:
+            if lowered:
+                self._apply_top_hint(True, was_visible, pos, size)
+        after = self._presentation.control_state()
+        if tuple((e["row"], e["song_id"]) for e in after["schedule"]) != before:
+            # Newly added songs are ready to present: switch to their slides.
+            self._set_expansion("slides")
 
     def set_opacity(self, percent: int) -> None:
         self._opacity = max(50, min(100, int(percent)))
@@ -274,10 +322,14 @@ class PipWindow(QWidget):
     def _on_schedule_item(self, item: QListWidgetItem | None) -> None:
         if item is not None:
             self._presentation.select_schedule_row(int(item.data(Qt.ItemDataRole.UserRole)))
+            # Choosing a song moves straight to its slides.
+            self._set_expansion("slides")
 
     def _on_slide_item(self, item: QListWidgetItem | None) -> None:
         if item is not None:
-            self._presentation.select_slide_row(int(item.data(Qt.ItemDataRole.UserRole)))
+            slide_idx = int(item.data(Qt.ItemDataRole.UserRole))
+            if slide_idx >= 0:
+                self._presentation.select_slide_row(slide_idx)
 
     def show_pip(self) -> None:
         self._pip_open = True
@@ -354,7 +406,10 @@ class PipWindow(QWidget):
 
         signature = (
             tuple((e["song_id"], e["title"], e["author"]) for e in state["schedule"]),
-            tuple((e["row"], e["label"], e["text"], e["color"]) for e in state["slides"]),
+            tuple(
+                (e["row"], e["label"], e["text"], e["color"], e.get("part_number", 1), e.get("part_count", 1))
+                for e in state["slides"]
+            ),
             state.get("view_mode"),
             state.get("secondary_enabled"),
             state.get("blanked", {}).get("primary"),
@@ -379,39 +434,67 @@ class PipWindow(QWidget):
         schedule_row = int(state["schedule_row"]) if state.get("schedule_row") is not None else -1
         if 0 <= schedule_row < self.schedule_list.count():
             self.schedule_list.setCurrentRow(schedule_row)
+            self.schedule_list.scrollToItem(self.schedule_list.currentItem())
         self.schedule_list.blockSignals(False)
 
         self.slide_list.blockSignals(True)
         self.slide_list.clear()
+        self._slide_rows = []
+        self._row_for_slide = {}
+        labels_mode = state.get("view_mode") == "labels"
+        current_section: str | None = None
         for entry in state["slides"]:
             label = str(entry.get("label") or "[Section label]")
-            text = str(entry.get("text") or "")
-            item = QListWidgetItem(text or label)
-            item.setData(Qt.ItemDataRole.UserRole, int(entry["row"]))
-            item.setForeground(QColor(entry.get("color") or "#D8DEE9"))
-            font = item.font()
-            font.setBold(True)
-            item.setFont(font)
-            item.setToolTip(f"{label}\n{text}")
+            color = str(entry.get("color") or "#D8DEE9")
+            slide_idx = int(entry["row"])
+            if label != current_section:
+                header = QListWidgetItem(label)
+                header.setData(Qt.ItemDataRole.UserRole, -1)
+                header.setForeground(QColor(color))
+                header.setFlags(Qt.ItemFlag.NoItemFlags)  # display-only group header
+                font = header.font()
+                font.setBold(True)
+                header.setFont(font)
+                header.setToolTip(label)
+                self.slide_list.addItem(header)
+                self._slide_rows.append(-1)
+                current_section = label
+            plain = f"Slide {slide_idx + 1}" if labels_mode else str(entry.get("text") or "")
+            body = indent_slide_lines(plain)
+            if int(entry.get("part_number", 1) or 1) > 1:
+                body = "\n" + body
+            item = QListWidgetItem(body)
+            item.setData(Qt.ItemDataRole.UserRole, slide_idx)
+            item.setForeground(QColor("#D8DEE9"))
+            item.setToolTip(f"{label}\n{plain}")
             self.slide_list.addItem(item)
+            self._slide_rows.append(slide_idx)
+            self._row_for_slide[slide_idx] = self.slide_list.count() - 1
         slide_row = int(state["slide_row"]) if state.get("slide_row") is not None else -1
-        if 0 <= slide_row < self.slide_list.count():
-            self.slide_list.setCurrentRow(slide_row)
+        list_row = self._row_for_slide.get(slide_row, -1)
+        if 0 <= list_row < self.slide_list.count():
+            self.slide_list.setCurrentRow(list_row)
+            self.slide_list.scrollToItem(self.slide_list.currentItem())
         self.slide_list.blockSignals(False)
 
         self.schedule_toggle.setText(("v " if self._schedule_expanded else "> ") + f"Schedule ({self.schedule_list.count()})")
-        self.slide_toggle.setText(("v " if self._slide_expanded else "> ") + f"Slides ({self.slide_list.count()})")
+        self.slide_toggle.setText(("v " if self._slide_expanded else "> ") + f"Slides ({len(state['slides'])})")
 
-    def _sync_selection(self, state: dict) -> None:
+    def _sync_selection(self, state: dict, scroll_schedule: bool = False) -> None:
         schedule_row = int(state["schedule_row"]) if state.get("schedule_row") is not None else -1
-        if schedule_row != self.schedule_list.currentRow() and schedule_row < self.schedule_list.count():
-            self.schedule_list.blockSignals(True)
-            self.schedule_list.setCurrentRow(schedule_row)
-            self.schedule_list.blockSignals(False)
+        if 0 <= schedule_row < self.schedule_list.count():
+            changed = schedule_row != self.schedule_list.currentRow()
+            if changed or scroll_schedule:
+                self.schedule_list.blockSignals(True)
+                self.schedule_list.setCurrentRow(schedule_row)
+                self.schedule_list.scrollToItem(self.schedule_list.currentItem())
+                self.schedule_list.blockSignals(False)
         slide_row = int(state["slide_row"]) if state.get("slide_row") is not None else -1
-        if slide_row != self.slide_list.currentRow() and slide_row < self.slide_list.count():
+        list_row = self._row_for_slide.get(slide_row, -1)
+        if 0 <= list_row < self.slide_list.count() and list_row != self.slide_list.currentRow():
             self.slide_list.blockSignals(True)
-            self.slide_list.setCurrentRow(slide_row)
+            self.slide_list.setCurrentRow(list_row)
+            self.slide_list.scrollToItem(self.slide_list.currentItem())
             self.slide_list.blockSignals(False)
 
     def _sync_blank_buttons(self, state: dict) -> None:

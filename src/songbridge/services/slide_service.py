@@ -70,6 +70,17 @@ def _split_section_text(text: str, lines_per_slide: int = 4) -> list[str]:
     return chunks or ["" ]
 
 
+def indent_slide_lines(text: str) -> str:
+    """Indent every line of a sub-slide under its section header."""
+    pad = "\u00a0" * 4  # non-breaking spaces keep the indentation when text wraps
+    return "\n".join(pad + line for line in (text or "").split("\n"))
+
+
+def slide_section_label(slide: Slide) -> str:
+    """Section header label for one slide (sub-slides share their section's label)."""
+    return section_display_label(slide.section_label, slide.text) or "Section"
+
+
 def build_slides_for_song(song: Song, lines_per_slide: int = 4) -> list[Slide]:
     slides: list[Slide] = []
     idx = 0
@@ -77,7 +88,8 @@ def build_slides_for_song(song: Song, lines_per_slide: int = 4) -> list[Slide]:
         chunks = _split_section_text(sec.content, lines_per_slide=lines_per_slide)
         explicit = section_explicit_label(sec.section_label)
         label = explicit or _first_content_line(sec.content) or "Section"
-        for chunk in chunks:
+        part_count = len(chunks)
+        for part_number, chunk in enumerate(chunks, start=1):
             slides.append(
                 Slide(
                     index=idx,
@@ -86,6 +98,8 @@ def build_slides_for_song(song: Song, lines_per_slide: int = 4) -> list[Slide]:
                     section_type=sec.section_type or "custom",
                     text=chunk,
                     section_has_label=bool(explicit),
+                    part_number=part_number,
+                    part_count=part_count,
                 )
             )
             idx += 1

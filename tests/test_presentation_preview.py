@@ -172,7 +172,8 @@ def test_open_add_songs_dialog_adds_selected_songs(qapp, db_path: Path, monkeypa
     assert page.schedule_count() == 2
     assert [page.schedule_list.item(i).text().split(". ", 1)[1].split(" — ")[0] for i in range(2)] == ["First Song", "Second Song"]
     assert "Added 2 song(s)" in page.schedule_hint.text()
-    assert page.preview.state()["title"] == "First Song"
+    # The last added song is selected so it is ready to present.
+    assert page.preview.state()["title"] == "Second Song"
 
 
 def test_slide_list_view_mode_and_unlabeled_fallback(qapp, db_path: Path):
@@ -196,21 +197,33 @@ def test_slide_list_view_mode_and_unlabeled_fallback(qapp, db_path: Path):
     )
     page = PresentationPage(songs, cats, settings=AppSettings())
     page.add_song_to_schedule(song_id)
-    assert page.slide_list.count() == 2
-    assert page.slide_list.item(0).text() == "1. Verse 1\nLabeled line one\nLabeled line two"
-    assert page.slide_list.item(1).text() == "2. Unlabeled first line\nUnlabeled second line"
+    pad = "\u00a0" * 4
+    assert [page.slide_list.item(i).text() for i in range(page.slide_list.count())] == [
+        "Verse 1",
+        f"{pad}Labeled line one\n{pad}Labeled line two",
+        "Unlabeled first line",
+        f"{pad}Unlabeled first line\n{pad}Unlabeled second line",
+    ]
 
     page.set_slide_view_mode("labels")
-    assert page.slide_list.item(0).text() == "1. Verse 1"
-    assert page.slide_list.item(1).text() == "2. Unlabeled first line"
+    assert [page.slide_list.item(i).text() for i in range(page.slide_list.count())] == [
+        "Verse 1",
+        f"{pad}Slide 1",
+        "Unlabeled first line",
+        f"{pad}Slide 2",
+    ]
 
-    page.slide_list.setCurrentRow(1)
+    page.slide_list.setCurrentRow(3)
     assert page.current_payload()["section"] == "Unlabeled first line"
     assert page.preview.state()["section"] == "Unlabeled first line"
 
     page.set_slide_view_mode("lyrics")
-    assert page.slide_list.item(0).text() == "1. Verse 1\nLabeled line one\nLabeled line two"
-    assert page.slide_list.item(1).text() == "2. Unlabeled first line\nUnlabeled second line"
+    assert [page.slide_list.item(i).text() for i in range(page.slide_list.count())] == [
+        "Verse 1",
+        f"{pad}Labeled line one\n{pad}Labeled line two",
+        "Unlabeled first line",
+        f"{pad}Unlabeled first line\n{pad}Unlabeled second line",
+    ]
 
 
 def test_slide_list_scrolling_is_stable(qapp, db_path: Path):

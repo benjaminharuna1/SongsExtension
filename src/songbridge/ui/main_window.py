@@ -3,8 +3,9 @@
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -31,6 +32,24 @@ from songbridge.ui.pages.song_library_page import SongLibraryPage
 from songbridge.ui.pip_window import PipWindow
 
 logger = logging.getLogger(__name__)
+
+
+class _CopyLinkLabel(QLabel):
+    """Header link that copies its URL to the clipboard when clicked."""
+
+    clicked = Signal()
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setObjectName("Muted")
+        self.setWordWrap(False)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event) -> None:  # type: ignore[override]
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
 
 class MainWindow(QMainWindow):
@@ -125,17 +144,15 @@ class MainWindow(QMainWindow):
         info_col = QVBoxLayout()
         info_col.setContentsMargins(0, 0, 0, 0)
         info_col.setSpacing(0)
-        self.server_label = QLabel(f"Primary: {self.lyrics_server.url}")
-        self.server_label.setObjectName("Muted")
-        self.server_label.setWordWrap(False)
-        self.server_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.server_label.setToolTip(self.lyrics_server.url)
+        self._primary_url = self.lyrics_server.url
+        self._secondary_url = self.lyrics_server.secondary_url
+        self.server_label = _CopyLinkLabel(f"Primary: {self._primary_url}")
+        self.server_label.setToolTip("Click to copy the Primary browser URL")
+        self.server_label.clicked.connect(lambda: self._copy_link(self._primary_url, "Primary"))
         info_col.addWidget(self.server_label)
-        self.secondary_server_label = QLabel(f"Secondary: {self.lyrics_server.secondary_url}")
-        self.secondary_server_label.setObjectName("Muted")
-        self.secondary_server_label.setWordWrap(False)
-        self.secondary_server_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.secondary_server_label.setToolTip(self.lyrics_server.secondary_url)
+        self.secondary_server_label = _CopyLinkLabel(f"Secondary: {self._secondary_url}")
+        self.secondary_server_label.setToolTip("Click to copy the Secondary browser URL")
+        self.secondary_server_label.clicked.connect(lambda: self._copy_link(self._secondary_url, "Secondary"))
         info_col.addWidget(self.secondary_server_label)
         self.db_label = QLabel(f"DB: {self.db_path.name}")
         self.db_label.setObjectName("Muted")
@@ -168,6 +185,10 @@ class MainWindow(QMainWindow):
 
         presentation_index = next(i for i, (label, _page) in enumerate(self.pages) if label == "Presentation")
         self.switch_page(presentation_index)
+
+    def _copy_link(self, url: str, name: str) -> None:
+        QApplication.clipboard().setText(url)
+        self.status.showMessage(f"Copied {name} URL to clipboard: {url}")
 
     def _toggle_pip(self, visible: bool) -> None:
         if visible:
@@ -241,27 +262,24 @@ class MainWindow(QMainWindow):
 
         # Host/port changes require restart because the server is already running.
         current_url = self.lyrics_server.url
+        self._primary_url = current_url
+        self._secondary_url = self.lyrics_server.secondary_url
         configured_url = f"http://{settings.server_host}:{settings.server_port}/display"
         if configured_url != current_url:
             self.server_label.setText(f"Primary: {current_url}  (Restart to use {configured_url})")
-            self.server_label.setToolTip(f"{current_url}  (Restart to use {configured_url})")
             self.settings_page.set_server_url(current_url)
-            self.presentation_page.set_server_url(current_url)
             self.status.showMessage(
                 f"Settings saved. Display updated now. Server URL change needs restart ({current_url} -> {configured_url}) | DB: {self.db_path}"
             )
         else:
             self.server_label.setText(f"Primary: {current_url}")
-            self.server_label.setToolTip(current_url)
             self.settings_page.set_server_url(current_url)
-            self.presentation_page.set_server_url(current_url)
             secondary_state = "enabled" if settings.secondary_enabled else "disabled (blank)"
             self.status.showMessage(
                 f"Settings saved and applied | Primary: {current_url} | "
-                f"Secondary: {self.lyrics_server.secondary_url} ({secondary_state}) | DB: {self.db_path}"
+                f"Secondary: {self._secondary_url} ({secondary_state}) | DB: {self.db_path}"
             )
-        self.secondary_server_label.setText(f"Secondary: {self.lyrics_server.secondary_url}")
-        self.secondary_server_label.setToolTip(self.lyrics_server.secondary_url)
+        self.secondary_server_label.setText(f"Secondary: {self._secondary_url}")
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         # Close the companion window without clearing its restore-on-startup flag.

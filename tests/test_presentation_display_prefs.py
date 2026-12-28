@@ -8,6 +8,8 @@ os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-gpu
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from songbridge.config.settings import AppSettings
@@ -115,3 +117,71 @@ def test_song_editor_exposes_display_override(qapp, db_path: Path):
     assert dialog.lines_combo.currentData() == 2
     dialog.lines_combo.setCurrentIndex(dialog.lines_combo.findData(0))
     assert dialog.get_payload()["display_lines_per_slide"] == 0
+
+
+def test_split_slides_indent_under_section_headers(qapp, db_path: Path):
+    song_service = SongService(db_path)
+    category_service = CategoryService(db_path)
+    prefs = DisplayPreferenceService(db_path)
+    song_id = song_service.create_song(
+        {"title": "Split Test"},
+        [
+            {"section_type": "verse", "section_label": "Verse 1", "content": "L1\nL2\nL3\nL4"},
+            {"section_type": "chorus", "section_label": "Chorus", "content": "C1\nC2"},
+        ],
+    )
+    page = PresentationPage(
+        song_service,
+        category_service,
+        settings=AppSettings(default_lines_per_slide=2),
+        display_preference_service=prefs,
+    )
+    page.add_song_to_schedule(song_id)
+    pad = "\u00a0" * 4
+
+    assert [page.slide_list.item(i).text() for i in range(page.slide_list.count())] == [
+        "Verse 1",
+        f"{pad}L1\n{pad}L2",
+        f"\n{pad}L3\n{pad}L4",
+        "Chorus",
+        f"{pad}C1\n{pad}C2",
+    ]
+    # Section headers are display-only; clicks and arrow keys never select them.
+    assert page.slide_list.item(0).flags() == Qt.ItemFlag.NoItemFlags
+    page.show()
+    QTest.qWait(20)
+    rect = page.slide_list.visualItemRect(page.slide_list.item(0))
+    QTest.mouseClick(page.slide_list.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+    assert page._current_slide_index() == 0
+    QTest.keyClick(page.slide_list, Qt.Key_Down)
+    assert page._current_slide_index() == 1
+    assert page.current_payload()["section"] == "Verse 1"
+    assert page.current_payload()["text"] == "L3\nL4"
+    assert page.preview.state()["section"] == "Verse 1"
+
+    # Next/Prev also skip header rows between sections.
+    page.next_slide()
+    assert page._current_slide_index() == 2
+    assert page.current_payload()["section"] == "Chorus"
+    page.prev_slide()
+    assert page._current_slide_index() == 1
+
+    page.set_slide_view_mode("labels")
+    assert [page.slide_list.item(i).text() for i in range(page.slide_list.count())] == [
+        "Verse 1",
+        f"{pad}Slide 1",
+        f"\n{pad}Slide 2",
+        "Chorus",
+        f"{pad}Slide 3",
+    ]
+
+    # Showing all lines at once leaves one indented slide per section.
+    page.set_slide_view_mode("lyrics")
+    _select_lines(page, 0)
+    assert [page.slide_list.item(i).text() for i in range(page.slide_list.count())] == [
+        "Verse 1",
+        f"{pad}L1\n{pad}L2\n{pad}L3\n{pad}L4",
+        "Chorus",
+        f"{pad}C1\n{pad}C2",
+    ]
+    assert page.current_payload()["section"] == "Verse 1"

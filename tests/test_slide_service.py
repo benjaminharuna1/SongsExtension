@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
+from songbridge.models.slide import Slide
 from songbridge.models.song import Song, SongSection
-from songbridge.services.slide_service import build_slides_for_song
+from songbridge.services.slide_service import build_slides_for_song, slide_section_label
 
 
 def _song(sections):
@@ -94,3 +95,16 @@ def test_build_slides_two_and_three_lines_break_sections_into_subsections():
     song = _song([("verse", "Verse 1", "L1\nL2\nL3\nL4\nL5")])
     assert [s.text for s in build_slides_for_song(song, lines_per_slide=2)] == ["L1\nL2", "L3\nL4", "L5"]
     assert [s.text for s in build_slides_for_song(song, lines_per_slide=3)] == ["L1\nL2\nL3", "L4\nL5"]
+
+
+def test_split_slides_carry_part_numbers_but_share_section_label():
+    song = _song([
+        ("verse", "Verse 1", "L1\nL2\nL3\nL4"),
+        ("chorus", "Chorus", "C1\nC2"),
+    ])
+    slides = build_slides_for_song(song, lines_per_slide=2)
+    assert [(s.part_number, s.part_count) for s in slides] == [(1, 2), (2, 2), (1, 1)]
+    assert [slide_section_label(s) for s in slides] == ["Verse 1", "Verse 1", "Chorus"]
+
+    unsplit = Slide(index=0, song_id=1, section_label="Bridge", section_type="bridge", text="B1\nB2")
+    assert slide_section_label(unsplit) == "Bridge"

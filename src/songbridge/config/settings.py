@@ -120,7 +120,7 @@ class AppSettings:
     pip_open: bool = False
     pip_compact: bool = False
     pip_always_on_top: bool = True
-    pip_schedule_expanded: bool = True
+    pip_schedule_expanded: bool = False
     pip_slide_expanded: bool = True
     pip_x: int = -1  # -1 = choose a default position on screen
     pip_y: int = -1
@@ -228,6 +228,9 @@ def load_settings(path: Path | None = None) -> AppSettings:
     )
     for key in ("pip_open", "pip_compact", "pip_always_on_top", "pip_schedule_expanded", "pip_slide_expanded"):
         data[key] = _coerce_bool(raw.get(key), getattr(defaults, key))
+    # Accordion: never restore both panels expanded (legacy configs had both true).
+    if data["pip_schedule_expanded"] and data["pip_slide_expanded"]:
+        data["pip_schedule_expanded"] = False
     data["pip_x"] = _clamp_int(raw.get("pip_x"), defaults.pip_x, -1, 10000)
     data["pip_y"] = _clamp_int(raw.get("pip_y"), defaults.pip_y, -1, 10000)
     data["pip_width"] = _clamp_int(raw.get("pip_width"), defaults.pip_width, 220, 900)

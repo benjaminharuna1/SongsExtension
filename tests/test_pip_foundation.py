@@ -41,7 +41,7 @@ def test_pip_settings_defaults_roundtrip_and_clamping(tmp_path: Path):
     assert defaults.pip_open is False
     assert defaults.pip_compact is False
     assert defaults.pip_always_on_top is True
-    assert defaults.pip_schedule_expanded is True
+    assert defaults.pip_schedule_expanded is False
     assert defaults.pip_slide_expanded is True
     assert defaults.pip_opacity == 100
     assert defaults.pip_x == -1 and defaults.pip_y == -1
@@ -51,7 +51,7 @@ def test_pip_settings_defaults_roundtrip_and_clamping(tmp_path: Path):
         pip_open=True,
         pip_compact=True,
         pip_always_on_top=False,
-        pip_schedule_expanded=False,
+        pip_schedule_expanded=True,
         pip_slide_expanded=False,
         pip_x=1250,
         pip_y=80,
@@ -64,7 +64,7 @@ def test_pip_settings_defaults_roundtrip_and_clamping(tmp_path: Path):
     assert loaded.pip_open is True
     assert loaded.pip_compact is True
     assert loaded.pip_always_on_top is False
-    assert loaded.pip_schedule_expanded is False
+    assert loaded.pip_schedule_expanded is True
     assert loaded.pip_slide_expanded is False
     assert (loaded.pip_x, loaded.pip_y, loaded.pip_width, loaded.pip_height) == (1250, 80, 400, 520)
     assert loaded.pip_opacity == 75
@@ -81,6 +81,12 @@ def test_pip_settings_defaults_roundtrip_and_clamping(tmp_path: Path):
     assert clamped.pip_height == 160
     assert clamped.pip_opacity == 50
     assert clamped.pip_always_on_top is False
+
+    # Legacy settings with both panels expanded normalize to slides-only accordion.
+    path.write_text('{"pip_schedule_expanded": true, "pip_slide_expanded": true}', encoding="utf-8")
+    normalized = load_settings(path)
+    assert normalized.pip_schedule_expanded is False
+    assert normalized.pip_slide_expanded is True
 
 
 def test_legacy_settings_load_with_pip_defaults(tmp_path: Path):

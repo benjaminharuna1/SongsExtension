@@ -56,10 +56,10 @@ def test_presentation_has_stacked_primary_and_secondary_previews(qapp, db_path: 
     primary_y = page.primary_panel.mapToGlobal(QPoint(0, 0)).y()
     secondary_y = page.secondary_panel.mapToGlobal(QPoint(0, 0)).y()
     assert primary_y < secondary_y
-    assert page.primary_url_label.text() == "Primary: http://127.0.0.1:8765/display"
-    assert page.secondary_url_label.text() == "Secondary: http://127.0.0.1:8765/display/secondary"
-    assert page.primary_url_label.wordWrap() is False
-    assert page.secondary_url_label.wordWrap() is False
+    # Display URLs live in the header only, not on the presentation page.
+    assert not hasattr(page, "primary_url_label")
+    assert not hasattr(page, "secondary_url_label")
+    assert not hasattr(page, "subtitle")
 
     primary_state = page.preview.state()
     secondary_state = page.secondary_preview.state()

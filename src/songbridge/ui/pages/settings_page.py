@@ -377,10 +377,6 @@ class SettingsPage(QWidget):
             self.section_font_combo, self.section_size, self.section_color_row,
         ]
 
-        hint = QLabel("Use the General, Body, Title, and Labels tabs to jump between settings. Select Primary or Secondary display above to customize that output independently; enable Secondary display to activate its settings. Set Background color to 'transparent' for vMix overlay; Lyrics position places the whole lyrics block within the safe margins, while Title and Section label can stay stacked with the lyrics or be placed independently. Every change is applied live to the previews and browser outputs and saved automatically — no restart needed for display settings. Only server host/port changes take effect after restarting the app.")
-        hint.setObjectName("Muted")
-        hint.setWordWrap(True)
-        content_layout.addWidget(hint)
         content_layout.addStretch(1)
 
         scroll.setWidget(content)

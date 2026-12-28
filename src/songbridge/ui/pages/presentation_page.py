@@ -28,7 +28,7 @@ from songbridge.services.category_service import CategoryService
 from songbridge.services.display_preference_service import DisplayPreferenceService, lines_options, lines_option_label
 from songbridge.services.schedule_file import load_schedule_file as read_schedule_file
 from songbridge.services.schedule_file import save_schedule_file as write_schedule_file
-from songbridge.services.slide_service import build_slides_for_song, section_display_label, section_explicit_label
+from songbridge.services.slide_service import build_slides_for_song, indent_slide_lines, slide_section_label
 from songbridge.services.song_service import SongService
 from songbridge.ui.dialogs.add_songs_dialog import AddSongsToScheduleDialog
 from songbridge.ui.dialogs.song_editor_dialog import SongEditorDialog
@@ -113,44 +113,23 @@ class PresentationPage(QWidget):
         self.song_service = song_service
         self.category_service = category_service
         self.display_pref_service = display_preference_service or DisplayPreferenceService(song_service.db_path)
-        self._server_url = server_url
-        self._secondary_url = secondary_url
         self._settings = settings or AppSettings()
         self._blanked = {"primary": False, "secondary": False}
         self._current_song_id: int | None = None
         self._schedule_ids: list[int] = []
         self._slides: list[Slide] = []
+        self._slide_rows: list[int] = []          # list row -> slide index (or -1 for a section header)
+        self._row_for_slide: dict[int, int] = {}  # slide index -> list row
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 24, 24, 24)
         root.setSpacing(10)
 
         header = QHBoxLayout()
-        title_col = QVBoxLayout()
         title = QLabel("Presentation")
         title.setObjectName("PageTitle")
-        title_col.addWidget(title)
-        self.subtitle = QLabel(self._subtitle_text())
-        self.subtitle.setObjectName("Muted")
-        self.subtitle.setWordWrap(True)
-        title_col.addWidget(self.subtitle)
-
-        urls_row = QHBoxLayout()
-        urls_row.setSpacing(8)
-        self.primary_url_label = QLabel(f"Primary: {server_url or '(server not started)'}")
-        self.primary_url_label.setObjectName("Muted")
-        self.primary_url_label.setWordWrap(False)
-        self.primary_url_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.secondary_url_label = QLabel(f"Secondary: {secondary_url or '(no secondary URL)'}")
-        self.secondary_url_label.setObjectName("Muted")
-        self.secondary_url_label.setWordWrap(False)
-        self.secondary_url_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        urls_row.addWidget(self.primary_url_label)
-        urls_row.addWidget(QLabel("|"))
-        urls_row.addWidget(self.secondary_url_label)
-        urls_row.addStretch(1)
-        title_col.addLayout(urls_row)
-        header.addLayout(title_col, 1)
+        header.addWidget(title)
+        header.addStretch(1)
 
         self.add_songs_btn = QPushButton("Add Songs")
         self.add_songs_btn.setToolTip("Search for songs and add them to the schedule.")
@@ -364,23 +343,6 @@ class PresentationPage(QWidget):
         self._sync_preview_visibility_panels()
         self._refresh_schedule_list()
 
-    @staticmethod
-    def _subtitle_text(url: str = "") -> str:
-        return (
-            "Build a schedule, preview slides, and control live output. "
-            "Add songs with Add Songs or from the Song Library."
-        )
-
-    def set_server_url(self, url: str) -> None:
-        self._server_url = url
-        self.primary_url_label.setText(f"Primary: {url or '(server not started)'}")
-        self.primary_url_label.setToolTip(url)
-
-    def set_secondary_url(self, url: str) -> None:
-        self._secondary_url = url
-        self.secondary_url_label.setText(f"Secondary: {url or '(no secondary URL)'}")
-        self.secondary_url_label.setToolTip(url)
-
     def _sync_preview_visibility_panels(self) -> None:
         for display, card, preview, show_btn in (
             ("primary", self.primary_panel, self.preview, self.show_primary_btn),
@@ -438,16 +400,18 @@ class PresentationPage(QWidget):
             slides.append({
                 "row": sl.index,
                 "label": label,
-                "text": self._slide_item_text(sl, mode),
+                "text": self._plain_slide_text(sl, mode),
                 "color": self._section_color(label).name(),
-                "selected": sl.index == self.slide_list.currentRow(),
+                "part_number": int(getattr(sl, "part_number", 1) or 1),
+                "part_count": int(getattr(sl, "part_count", 1) or 1),
+                "selected": sl.index == self._current_slide_index(),
             })
         return {
             "schedule": schedule,
             "slides": slides,
             "song_title": self._song_title_for_current(),
             "schedule_row": current_row,
-            "slide_row": self.slide_list.currentRow(),
+            "slide_row": self._current_slide_index(),
             "slide_count": len(self._slides),
             "blanked": dict(self._blanked),
             "secondary_enabled": bool(self._settings.secondary_enabled),
@@ -459,8 +423,23 @@ class PresentationPage(QWidget):
             self.schedule_list.setCurrentRow(row)
 
     def select_slide_row(self, row: int) -> None:
-        if 0 <= row < self.slide_list.count():
-            self.slide_list.setCurrentRow(row)
+        target = self._row_for_slide.get(int(row))
+        if target is not None:
+            self.slide_list.setCurrentRow(target)
+
+    def _current_slide_index(self) -> int:
+        row = self.slide_list.currentRow()
+        if 0 <= row < len(self._slide_rows):
+            return self._slide_rows[row]
+        return -1
+
+    def _next_selectable_row(self, row: int, delta: int) -> int | None:
+        candidate = row + delta
+        while 0 <= candidate < len(self._slide_rows):
+            if self._slide_rows[candidate] >= 0:
+                return candidate
+            candidate += delta
+        return None
 
     def refresh(self) -> None:
         self._refresh_schedule_list()
@@ -572,12 +551,12 @@ class PresentationPage(QWidget):
         self._refresh_schedule_list(select_row=select_row)
         return len(added_indices)
 
-    def open_add_songs_dialog(self) -> None:
-        dialog = AddSongsToScheduleDialog(self.song_service, self.category_service, self)
+    def open_add_songs_dialog(self, parent: QWidget | None = None) -> None:
+        dialog = AddSongsToScheduleDialog(self.song_service, self.category_service, parent or self)
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
         ids = dialog.selected_song_ids()
-        added = self.add_songs_to_schedule(ids)
+        added = self.add_songs_to_schedule(ids, select_last=True)
         if added:
             self.schedule_hint.setText(f"Added {added} song(s) to the schedule.")
 
@@ -721,12 +700,7 @@ class PresentationPage(QWidget):
         return QColor("#D8DEE9")
 
     def _slide_label(self, sl: Slide) -> str:
-        return section_display_label(sl.section_label, sl.text) or "Section"
-
-    def _slide_explicit_label(self, sl: Slide) -> str:
-        if not getattr(sl, "section_has_label", True):
-            return ""
-        return section_explicit_label(sl.section_label)
+        return slide_section_label(sl)
 
     def _slide_view_mode(self) -> str:
         value = self.slide_view_combo.currentData()
@@ -739,15 +713,15 @@ class PresentationPage(QWidget):
         if index >= 0:
             self.slide_view_combo.setCurrentIndex(index)
 
-    def _slide_item_text(self, sl: Slide, mode: str) -> str:
-        number = sl.index + 1
+    @staticmethod
+    def _plain_slide_text(sl: Slide, mode: str) -> str:
         if mode == "labels":
-            return f"{number}. {self._slide_label(sl)}"
-        text = (sl.text or "").strip()
-        explicit = self._slide_explicit_label(sl)
-        if explicit:
-            return f"{number}. {explicit}\n{text}" if text else f"{number}. {explicit}"
-        return f"{number}. {text}" if text else f"{number}."
+            return f"Slide {sl.index + 1}"
+        return (sl.text or "").strip()
+
+    def _slide_item_text(self, sl: Slide, mode: str, is_continuation: bool = False) -> str:
+        text = indent_slide_lines(self._plain_slide_text(sl, mode))
+        return ("\n" + text) if is_continuation else text
 
     def _apply_slide_view_text(self, *_args) -> None:
         self.slide_list.stop_smooth_scroll()
@@ -756,56 +730,75 @@ class PresentationPage(QWidget):
         old_value = scrollbar.value()
         ratio = (old_value / old_max) if old_max > 0 else 0.0
         mode = self._slide_view_mode()
-        for row in range(self.slide_list.count()):
-            if row < len(self._slides):
-                item = self.slide_list.item(row)
-                if item is not None:
-                    item.setText(self._slide_item_text(self._slides[row], mode))
+        for row, slide_idx in enumerate(self._slide_rows):
+            if slide_idx < 0 or slide_idx >= len(self._slides):
+                continue  # section header row
+            item = self.slide_list.item(row)
+            if item is not None:
+                sl = self._slides[slide_idx]
+                is_continuation = int(getattr(sl, "part_number", 1) or 1) > 1
+                item.setText(self._slide_item_text(sl, mode, is_continuation))
         self.slide_list.doItemsLayout()
         new_max = scrollbar.maximum()
         scrollbar.setValue(int(round(ratio * new_max)) if new_max > 0 else 0)
         self.state_changed.emit()
 
+    def _clear_slide_list(self) -> None:
+        self._slides = []
+        self._slide_rows = []
+        self._row_for_slide = {}
+        self.slide_list.blockSignals(True)
+        self.slide_list.clear()
+        self.slide_list.blockSignals(False)
+        if hasattr(self, "section_label_preview"):
+            self.section_label_preview.setText("")
+        self._refresh_preview(self._empty_payload())
+
     def _rebuild_slides(self, *_args) -> None:
         self.slide_list.stop_smooth_scroll()
         if not self._current_song_id:
-            self._slides = []
-            self.slide_list.blockSignals(True)
-            self.slide_list.clear()
-            self.slide_list.blockSignals(False)
-            self._refresh_preview(self._empty_payload())
+            self._clear_slide_list()
             self.state_changed.emit()
             return
         song = self.song_service.get_song(self._current_song_id)
         if not song:
-            self._slides = []
-            self.slide_list.blockSignals(True)
-            self.slide_list.clear()
-            self.slide_list.blockSignals(False)
-            self._refresh_preview(self._empty_payload())
+            self._clear_slide_list()
             self.state_changed.emit()
             return
         self._slides = build_slides_for_song(song, lines_per_slide=self._selected_lines_per_slide())
         mode = self._slide_view_mode()
+        self._slide_rows = []
+        self._row_for_slide = {}
         self.slide_list.blockSignals(True)
         self.slide_list.clear()
+        current_section: str | None = None
         for sl in self._slides:
             label = self._slide_label(sl)
-            item = QListWidgetItem(self._slide_item_text(sl, mode))
+            if label != current_section:
+                header = QListWidgetItem(label)
+                header.setData(Qt.ItemDataRole.UserRole, -1)
+                header.setForeground(self._section_color(label))
+                header.setFlags(Qt.ItemFlag.NoItemFlags)  # display-only group header
+                font = header.font()
+                font.setBold(True)
+                header.setFont(font)
+                header.setToolTip(label)
+                self.slide_list.addItem(header)
+                self._slide_rows.append(-1)
+                current_section = label
+            is_continuation = int(getattr(sl, "part_number", 1) or 1) > 1
+            item = QListWidgetItem(self._slide_item_text(sl, mode, is_continuation))
             item.setData(Qt.ItemDataRole.UserRole, sl.index)
-            item.setForeground(self._section_color(label))
-            font = item.font()
-            font.setBold(True)
-            item.setFont(font)
+            item.setForeground(QColor("#D8DEE9"))
             self.slide_list.addItem(item)
+            self._slide_rows.append(sl.index)
+            self._row_for_slide[sl.index] = self.slide_list.count() - 1
         self.slide_list.blockSignals(False)
-        self.current_meta.setText(f"{song.title} - {len(self._slides)} slide(s)")
-        if self._slides:
-            self.slide_list.setCurrentRow(0)
+        self.current_meta.setText(f"{len(self._slides)} slide(s)")
+        if self._row_for_slide:
+            self.slide_list.setCurrentRow(self._row_for_slide[0])
         else:
-            if hasattr(self, "section_label_preview"):
-                self.section_label_preview.setText("")
-            self._refresh_preview(self._empty_payload())
+            self._clear_slide_list()
         self.state_changed.emit()
 
     def _emit_current(self) -> None:
@@ -817,31 +810,34 @@ class PresentationPage(QWidget):
         self.state_changed.emit()
 
     def _on_slide_changed(self, row: int) -> None:
-        if row < 0 or row >= len(self._slides):
+        if row < 0 or row >= len(self._slide_rows):
+            return
+        slide_idx = self._slide_rows[row]
+        if slide_idx < 0 or slide_idx >= len(self._slides):
             return
         self.slide_list.stop_smooth_scroll()
-        sl = self._slides[row]
+        sl = self._slides[slide_idx]
         label = self._slide_label(sl)
         color = self._section_color(label).name()
         if hasattr(self, "section_label_preview"):
             self.section_label_preview.setText(label)
             self.section_label_preview.setStyleSheet(f"font-size: 18px; font-weight: 700; padding: 4px 2px; color: {color};")
-        self.current_meta.setText(f"{self._song_title_for_current()} - Slide {sl.index + 1}/{len(self._slides)} | {label}")
+        self.current_meta.setText(f"Slide {sl.index + 1}/{len(self._slides)} | {label}")
         self._emit_current()
 
     def next_slide(self) -> None:
         if not self._slides:
             return
-        row = self.slide_list.currentRow()
-        if row < self.slide_list.count() - 1:
-            self.slide_list.setCurrentRow(row + 1)
+        target = self._next_selectable_row(self.slide_list.currentRow(), 1)
+        if target is not None:
+            self.slide_list.setCurrentRow(target)
 
     def prev_slide(self) -> None:
         if not self._slides:
             return
-        row = self.slide_list.currentRow()
-        if row > 0:
-            self.slide_list.setCurrentRow(row - 1)
+        target = self._next_selectable_row(self.slide_list.currentRow(), -1)
+        if target is not None:
+            self.slide_list.setCurrentRow(target)
 
     def clear_live(self) -> None:
         cleared = self.current_payload()
@@ -852,10 +848,10 @@ class PresentationPage(QWidget):
         self.state_changed.emit()
 
     def current_payload(self) -> dict:
-        row = self.slide_list.currentRow()
-        if row < 0 or row >= len(self._slides):
+        slide_idx = self._current_slide_index()
+        if slide_idx < 0 or slide_idx >= len(self._slides):
             return {"title": "", "section": "", "text": "", "index": -1, "total": len(self._slides)}
-        sl = self._slides[row]
+        sl = self._slides[slide_idx]
         song = self.song_service.get_song(sl.song_id) if sl.song_id else None
         return {
             "title": song.title if song else "",
