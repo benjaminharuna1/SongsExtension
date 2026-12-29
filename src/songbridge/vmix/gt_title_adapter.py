@@ -101,6 +101,11 @@ class GTTitleOutputAdapter:
             return self._connected
 
     @property
+    def overlay_visible(self) -> bool:
+        with self._lock:
+            return self._overlay_visible
+
+    @property
     def settings(self) -> GtTitleSettings:
         with self._lock:
             return self._settings

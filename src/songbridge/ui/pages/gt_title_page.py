@@ -256,7 +256,9 @@ class GtTitlePage(QWidget):
         self.show_title_btn = QPushButton("Show Title")
         self.hide_title_btn = QPushButton("Hide Title")
         self.clear_title_btn = QPushButton("Clear Title")
+        self.clear_title_btn.setToolTip("Blank mapped title text")
         self.test_sample_btn = QPushButton("Test Sample Text")
+        self._title_cleared = False
         for btn in (
             self.send_live_btn,
             self.update_live_btn,
@@ -275,12 +277,12 @@ class GtTitlePage(QWidget):
         self.host_edit.textChanged.connect(self._queue_apply)
         self.port_spin.valueChanged.connect(self._queue_apply)
 
-        self.send_live_btn.clicked.connect(self._control("send_title_live"))
-        self.update_live_btn.clicked.connect(self._control("update_live_title"))
-        self.show_title_btn.clicked.connect(self._control("show_title"))
+        self.send_live_btn.clicked.connect(self._control("send_title_live", mark_cleared=False))
+        self.update_live_btn.clicked.connect(self._control("update_live_title", mark_cleared=False))
+        self.show_title_btn.clicked.connect(self._control("show_title", mark_cleared=False))
         self.hide_title_btn.clicked.connect(self._control("hide_title"))
-        self.clear_title_btn.clicked.connect(self._control("clear_title"))
-        self.test_sample_btn.clicked.connect(self._control("test_sample"))
+        self.clear_title_btn.clicked.connect(self._on_clear_or_show)
+        self.test_sample_btn.clicked.connect(self._control("test_sample", mark_cleared=False))
 
         if self._adapter is not None:
             self._adapter.signals.status_changed.connect(self.status_label.setText)
@@ -288,12 +290,14 @@ class GtTitlePage(QWidget):
             self.status_label.setText(self._adapter.status)
 
         self._load_settings()
+        self._sync_clear_button()
 
     # ------------------------------------------------------------------ settings I/O
 
     def refresh(self) -> None:
         if self._adapter is not None:
             self.status_label.setText(self._adapter.status)
+        self._sync_clear_button()
 
     def _load_settings(self) -> None:
         self._loading = True
@@ -434,6 +438,7 @@ class GtTitlePage(QWidget):
                 )
                 self.input_key_edit.setText(remote_profile.input_key)
                 save_gt_title_settings(self._settings)
+        self._sync_clear_button()
 
     # ------------------------------------------------------------------ discovery
 
@@ -634,11 +639,34 @@ class GtTitlePage(QWidget):
 
     # ------------------------------------------------------------------ controls
 
-    def _control(self, method_name: str):
+    def _sync_clear_button(self) -> None:
+        if self._title_cleared:
+            self.clear_title_btn.setText("Show Title")
+            self.clear_title_btn.setToolTip("Resend the current title and show it again")
+        else:
+            self.clear_title_btn.setText("Clear Title")
+            self.clear_title_btn.setToolTip("Blank mapped title text")
+
+    def _on_clear_or_show(self) -> None:
+        if self._adapter is None:
+            return
+        self._apply_settings()
+        if self._title_cleared:
+            self._adapter.send_title_live()
+            self._title_cleared = False
+        else:
+            self._adapter.clear_title()
+            self._title_cleared = True
+        self._sync_clear_button()
+
+    def _control(self, method_name: str, mark_cleared: bool | None = None):
         def _run(_checked: bool = False) -> None:
             if self._adapter is None:
                 return
             self._apply_settings()
             getattr(self._adapter, method_name)()
+            if mark_cleared is not None:
+                self._title_cleared = mark_cleared
+                self._sync_clear_button()
 
         return _run
