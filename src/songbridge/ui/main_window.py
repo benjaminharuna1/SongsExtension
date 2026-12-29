@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from songbridge.config.gt_title_settings import GtTitleSettings, load_gt_title_settings
 from songbridge.config.settings import AppSettings, display_configs_from_settings, load_settings, save_settings
 from songbridge.db.migrations import migrate
 from songbridge.server.lyrics_server import LyricsServer
@@ -25,11 +26,13 @@ from songbridge.services.category_service import CategoryService
 from songbridge.services.display_preference_service import DisplayPreferenceService
 from songbridge.services.song_service import SongService
 from songbridge.ui.pages.categories_page import CategoriesPage
+from songbridge.ui.pages.gt_title_page import GtTitlePage
 from songbridge.ui.pages.import_page import ImportPage
 from songbridge.ui.pages.presentation_page import PresentationPage
 from songbridge.ui.pages.settings_page import SettingsPage
 from songbridge.ui.pages.song_library_page import SongLibraryPage
 from songbridge.ui.pip_window import PipWindow
+from songbridge.vmix.gt_title_adapter import GTTitleOutputAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -115,11 +118,17 @@ class MainWindow(QMainWindow):
             settings=self.settings,
         )
 
+        # Optional second output adapter. Disabled by default; shares the exact
+        # presentation signals with LyricsServer and never touches browser output.
+        self.gt_title_adapter = GTTitleOutputAdapter(settings=load_gt_title_settings())
+        self.gt_title_page = GtTitlePage(adapter=self.gt_title_adapter)
+
         self.pages = [
             ("Presentation", self.presentation_page),
             ("Song Library", self.library_page),
             ("Import Songs", self.import_page),
             ("Categories", self.categories_page),
+            ("vMix GT Titles", self.gt_title_page),
             ("Settings", self.settings_page),
         ]
 
@@ -166,11 +175,19 @@ class MainWindow(QMainWindow):
         self.status = QStatusBar()
         self.setStatusBar(self.status)
         self.status.showMessage(f"Ready | Server: {self.lyrics_server.url} | DB: {self.db_path}")
+        self.gt_status_label = QLabel("GT Title: off")
+        self.gt_status_label.setObjectName("Muted")
+        self.status.addPermanentWidget(self.gt_status_label)
+        self.gt_title_adapter.signals.status_changed.connect(self._on_gt_status_changed)
+        self._on_gt_status_changed(self.gt_title_adapter.status)
 
         self.library_page.song_added_to_schedule.connect(self._add_song_to_schedule)
         self.presentation_page.live_state_changed.connect(self.lyrics_server.publish)
+        self.presentation_page.live_state_changed.connect(self.gt_title_adapter.publish)
         self.presentation_page.live_cleared.connect(self.lyrics_server.clear)
+        self.presentation_page.live_cleared.connect(self.gt_title_adapter.clear)
         self.presentation_page.blank_display_changed.connect(self.lyrics_server.set_blanked)
+        self.gt_title_page.settings_changed.connect(self._apply_gt_title_settings)
         self.presentation_page.preview_visibility_changed.connect(self._persist_preview_visibility)
         self.settings_page.settings_changed.connect(self._apply_live_settings)
         self.settings_page.settings_saved.connect(self._apply_settings)
@@ -235,6 +252,17 @@ class MainWindow(QMainWindow):
         self.settings = latest
         logger.info("Presentation %s preview %s", display, "shown" if visible else "closed")
 
+    def _on_gt_status_changed(self, message: str) -> None:
+        short = message if len(message) <= 70 else message[:67] + "..."
+        self.gt_status_label.setText(f"GT Title: {short}")
+        self.gt_status_label.setToolTip(message)
+
+    def _apply_gt_title_settings(self, settings: GtTitleSettings) -> None:
+        try:
+            self.gt_title_adapter.configure(settings, current_payload=self.presentation_page.current_payload())
+        except Exception:
+            logger.exception("Failed to apply GT Title settings")
+
     def _apply_display_settings(self, settings: AppSettings) -> None:
         self.lyrics_server.set_display_configs(
             display_configs_from_settings(settings), secondary_enabled=settings.secondary_enabled
@@ -284,6 +312,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # type: ignore[override]
         # Close the companion window without clearing its restore-on-startup flag.
         self.pip_window.shutdown()
+        self.gt_title_adapter.stop()
         # Persist window size on exit while preserving any other saved settings.
         try:
             latest = load_settings()
