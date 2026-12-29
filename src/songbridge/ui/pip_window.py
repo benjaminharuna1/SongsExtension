@@ -118,8 +118,8 @@ class PipWindow(QWidget):
         self.next_btn.clicked.connect(self._on_next)
         self.black_btn = QPushButton("Clear")
         self.black_btn.setProperty("secondary", True)
-        self.black_btn.setToolTip("Black/Clear the live output.")
-        self.black_btn.clicked.connect(self._presentation.clear_live)
+        self.black_btn.setToolTip("Black/Clear the live output, or show the active slide again after clearing.")
+        self.black_btn.clicked.connect(self._presentation.toggle_black_clear)
         self.counter_label = QLabel("0/0")
         self.counter_label.setObjectName("Muted")
         control_row.addWidget(self.prev_btn)
@@ -403,6 +403,11 @@ class PipWindow(QWidget):
         self.prev_btn.setEnabled(slide_row > 0)
         self.next_btn.setEnabled(0 <= slide_row < slide_count - 1)
         self.black_btn.setEnabled(slide_count > 0)
+        live_cleared = bool(state.get("live_cleared"))
+        self.black_btn.setText("Show" if live_cleared else "Clear")
+        self.black_btn.setToolTip(
+            "Show the active slide again." if live_cleared else "Black/Clear the live output, or show the active slide again after clearing."
+        )
 
         signature = (
             tuple((e["song_id"], e["title"], e["author"]) for e in state["schedule"]),

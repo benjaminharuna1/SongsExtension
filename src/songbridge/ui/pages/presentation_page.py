@@ -120,6 +120,7 @@ class PresentationPage(QWidget):
         self._slides: list[Slide] = []
         self._slide_rows: list[int] = []          # list row -> slide index (or -1 for a section header)
         self._row_for_slide: dict[int, int] = {}  # slide index -> list row
+        self._live_cleared = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 24, 24, 24)
@@ -216,6 +217,7 @@ class PresentationPage(QWidget):
         self.slide_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.slide_list.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.slide_list.currentRowChanged.connect(self._on_slide_changed)
+        self.slide_list.itemDoubleClicked.connect(self._on_slide_double_clicked)
         mid_l.addWidget(self.slide_list, 1)
         splitter.addWidget(mid)
 
@@ -246,7 +248,8 @@ class PresentationPage(QWidget):
         self.next_btn.clicked.connect(self.next_slide)
         self.black_btn = QPushButton("Black/Clear")
         self.black_btn.setProperty("secondary", True)
-        self.black_btn.clicked.connect(self.clear_live)
+        self.black_btn.setToolTip("Blank the live output, or show the active slide again after clearing.")
+        self.black_btn.clicked.connect(self.toggle_black_clear)
         controls.addWidget(self.prev_btn)
         controls.addWidget(self.next_btn)
         controls.addWidget(self.black_btn)
@@ -416,6 +419,7 @@ class PresentationPage(QWidget):
             "blanked": dict(self._blanked),
             "secondary_enabled": bool(self._settings.secondary_enabled),
             "view_mode": mode,
+            "live_cleared": bool(self._live_cleared),
         }
 
     def select_schedule_row(self, row: int) -> None:
@@ -801,13 +805,35 @@ class PresentationPage(QWidget):
             self._clear_slide_list()
         self.state_changed.emit()
 
+    def _set_live_cleared(self, cleared: bool) -> None:
+        self._live_cleared = bool(cleared)
+        if hasattr(self, "black_btn"):
+            self.black_btn.setText("Show" if self._live_cleared else "Black/Clear")
+            self.black_btn.setToolTip(
+                "Show the active slide again."
+                if self._live_cleared
+                else "Blank the live output, or show the active slide again after clearing."
+            )
+
+    @property
+    def is_live_cleared(self) -> bool:
+        return bool(self._live_cleared)
+
     def _emit_current(self) -> None:
         payload = self.current_payload()
         self._refresh_preview(payload)
+        self._set_live_cleared(False)
         # Always publish, even when the main window is on another tab or behind
         # another app — the floating PiP window can drive the live output.
         self.live_state_changed.emit(payload)
         self.state_changed.emit()
+
+    def _on_slide_double_clicked(self, _item: QListWidgetItem) -> None:
+        if self._live_cleared:
+            self._emit_current()
+            return
+        if self._current_slide_index() >= 0:
+            self._emit_current()
 
     def _on_slide_changed(self, row: int) -> None:
         if row < 0 or row >= len(self._slide_rows):
@@ -839,10 +865,23 @@ class PresentationPage(QWidget):
         if target is not None:
             self.slide_list.setCurrentRow(target)
 
+    def show_live(self) -> None:
+        """Re-publish the currently selected slide after a clear/black."""
+        if self._current_slide_index() < 0:
+            return
+        self._emit_current()
+
+    def toggle_black_clear(self) -> None:
+        if self._live_cleared:
+            self.show_live()
+        else:
+            self.clear_live()
+
     def clear_live(self) -> None:
         cleared = self.current_payload()
         cleared.update({"section": "", "text": "", "index": -1})
         self._refresh_preview(cleared)
+        self._set_live_cleared(True)
         self.current_meta.setText((self.current_meta.text().split(" | ")[0]) + " | (cleared)")
         self.live_cleared.emit()
         self.state_changed.emit()
