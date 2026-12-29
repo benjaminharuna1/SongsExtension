@@ -78,11 +78,12 @@ pytest -q
 - On first launch, existing data/settings/logs from the old EasyWorship-vMix Bridge app data folder are migrated automatically.
 
 ## Packaging (Windows, optional)
+See `How to build application.md` for the full build and distribution guide. Quick build:
 ```powershell
 pip install -e ".[dev,build]"
-pyinstaller --noconfirm --clean --name SongBridge --windowed --collect-all PySide6 --add-data "src/songbridge/ui/styles;songbridge/ui/styles" src/songbridge/__main__.py
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm SongBridge.spec
 ```
-The built app will be in `dist/SongBridge/`.
+The built app will be in `dist/SongBridge/` (run `SongBridge.exe` together with its `_internal` folder).
 
 ## Known limitations
 - Presentation is generated from sections/line chunking (no manual per-slide break editor yet).
